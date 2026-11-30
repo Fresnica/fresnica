@@ -8,6 +8,8 @@ on:
       - "bindings/native/**"
       - "sdk/rust/**"
       - "core/rust/**"
+      - "adapters/react-native/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/native-sdk-platform-packaging.yml"
 
 jobs:
@@ -64,6 +66,23 @@ jobs:
         run: |
           AAR="$(find bindings/native/platform/android/build/outputs/aar -type f -name '*release.aar' -print -quit)"
           bash bindings/native/scripts/validate-android-consumer.sh "$AAR"
+      - name: Select candidate AAR for instrumentation
+        run: |
+          AAR="$(find bindings/native/platform/android/build/outputs/aar -type f -name '*release.aar' -print -quit)"
+          test -s "$AAR"
+          echo "FRESNICA_NATIVE_AAR=$(realpath "$AAR")" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run protected transaction and authorization signing on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: gradle -p bindings/native/tests/android-consumer connectedDebugAndroidTest --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: fresnica-native-sdk-android-aar
@@ -81,6 +100,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build and validate Apple Native SDK package
         run: bash bindings/native/scripts/validate-apple-local.sh
+      - name: Run protected transaction and authorization signing on iOS Simulator
+        run: bash bindings/native/scripts/validate-apple-signing.sh bindings/native/build/apple
       - uses: actions/upload-artifact@v4
         with:
           name: fresnica-native-sdk-apple

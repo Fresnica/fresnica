@@ -49,14 +49,14 @@ The independent Mobile application owns:
 The latest **published** Mobile integration baseline uses these independent compatibility numbers:
 
 ```text
-Native package version:       0.3.1
-NATIVE_BINDING_API_VERSION:   3
+Native package version:       0.4.0
+NATIVE_BINDING_API_VERSION:   4
 SDK_API_VERSION:              5
 CLIENT_API_VERSION:           5
-RN adapter source version:    0.3.0
+RN adapter source version:    0.4.0
 ```
 
-Native SDK v0.3.1 is the current published Mobile package; the canonical RN adapter source remains v0.3.0. Mobile should pin `native-sdk-v0.3.1` plus the matching adapter manifest rather than consuming moving development source. A package-version update is not automatically an API break; the API constants and published semantic contracts are the compatibility boundary.
+Native SDK v0.4.0 is the current published Mobile package; the canonical RN adapter source is v0.4.0. Mobile should pin `native-sdk-v0.4.0` plus the matching adapter manifest rather than consuming moving development source. A package-version update is not automatically an API break; the API constants and published semantic contracts are the compatibility boundary.
 
 ## Native API
 
@@ -80,6 +80,7 @@ The native API exposes wallet/signer lifecycle and signing primitives backed by 
 - `signTransactionXdr`
 - `signMessage`
 - `signMessageWithPasscode`
+- `signSorobanAuthorizationXdrWithPasscode`
 - `reveal`
 - `prepareEd25519Signing`
 - `prepareMessageSigning`
@@ -110,6 +111,7 @@ The canonical JavaScript module remains `FresnicaCore`. It exposes the reviewed 
 - `removeSystemAuthDomain`
 - `signMessageWithSystemAuth`
 - `signMessageWithPasscode`
+- `signSorobanAuthorizationXdrWithPasscode`
 - `signWithSystemAuth`
 - `signWithPasscode`
 
@@ -119,7 +121,7 @@ The transaction `signWithPasscode` / `signWithSystemAuth` methods accept base64-
 
 This behavior is the Normative [`fresnica-protected-software-transaction-signing-v1`](protected-software-signing.md) contract. Mobile must treat that contract ID as part of the adapter compatibility manifest.
 
-Signing support does not make a transaction approved. Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. Detached Soroban authorization entries remain a separate signing domain.
+Signing support does not make a transaction approved. Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. Detached Soroban authorization entries remain a separate signing domain. Native SDK 0.4.0 / adapter 0.4.0 expose the passcode-only `signSorobanAuthorizationXdrWithPasscode` under the [detached authorization contract](protected-soroban-authorization-signing.md).
 
 
 The v0.2 security boundary adds two important high-level semantics:
@@ -127,7 +129,7 @@ The v0.2 security boundary adds two important high-level semantics:
 - `deriveMnemonicSigner` derives another explicit HD index from an existing mnemonic-backed protected source without returning the mnemonic to JavaScript; the normal first index is `0`.
 - system auth is one device/app-level protection domain. `initializeSystemAuth` performs the one-time system-auth prompt; later `registerSignerSystemAuth` calls verify the Fresnica passcode and wrap each new signer unlock key with the existing domain public key without another biometric prompt. Face ID/fingerprint authorizes routine signing only and never substitutes for the Fresnica passcode.
 
-The 0.3.0 adapter adds a third high-level signing surface for dapps: `signMessageWithSystemAuth` / `signMessageWithPasscode`. They accept a framework `String`, encode it as exact UTF-8 without normalization, and invoke Native/Core SEP-53 signing. They do not expose `WalletUnlockKey`, a generic hash signer, `prepareMessageSigning`, or `verifyMessageSignature` to JavaScript. Origin, selected account/network, nonce, expiry, replay protection and challenge-size/display policy remain Mobile dapp/session responsibilities.
+The v0.3 adapter introduced a third high-level signing surface for dapps: `signMessageWithSystemAuth` / `signMessageWithPasscode`. They accept a framework `String`, encode it as exact UTF-8 without normalization, and invoke Native/Core SEP-53 signing. They do not expose `WalletUnlockKey`, a generic hash signer, `prepareMessageSigning`, or `verifyMessageSignature` to JavaScript. Origin, selected account/network, nonce, expiry, replay protection and challenge-size/display policy remain Mobile dapp/session responsibilities.
 
 It must not reimplement derivation, protected-envelope parsing, signer identity checks, transaction hashing/signing, signature verification, Keychain/Keystore policy, or `WalletUnlockKey` handling.
 

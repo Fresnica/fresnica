@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
 
-pub const NATIVE_BINDING_API_VERSION: u64 = 3;
+pub const NATIVE_BINDING_API_VERSION: u64 = 4;
 
 #[derive(uniffi::Object)]
 pub struct FresnicaSdkApi;
@@ -223,6 +223,33 @@ impl FresnicaSdkApi {
             .map_err(NativeSdkError::from)
     }
 
+    /// Sign a complete Soroban authorization entry with a fresh app passcode.
+    /// Returns signed entry XDR; the unlock key remains inside Rust.
+    pub fn sign_soroban_authorization_xdr_with_passcode(
+        &self,
+        envelope_json: String,
+        app_passcode: String,
+        expected_signer_public_key: String,
+        authorization_entry_xdr: Vec<u8>,
+        network_passphrase: String,
+    ) -> Result<Vec<u8>, NativeSdkError> {
+        if network_passphrase.trim().is_empty() {
+            return Err(NativeSdkError::new(
+                NativeSdkErrorCode::InvalidInput,
+                "network_passphrase must not be blank",
+            ));
+        }
+        self.sdk()
+            .sign_soroban_authorization_xdr_with_passcode(
+                envelope_json,
+                app_passcode,
+                expected_signer_public_key,
+                authorization_entry_xdr,
+                network_passphrase,
+            )
+            .map_err(NativeSdkError::from)
+    }
+
     pub fn reveal(
         &self,
         envelope_json: String,
@@ -366,6 +393,7 @@ pub enum NativeSdkErrorCode {
     InvalidTransaction,
     InvalidMessageSignature,
     CoreError,
+    InvalidAuthorization,
 }
 
 impl NativeSdkErrorCode {
@@ -379,6 +407,7 @@ impl NativeSdkErrorCode {
             Self::InvalidTransaction => "invalid-transaction",
             Self::InvalidMessageSignature => "invalid-message-signature",
             Self::CoreError => "core-error",
+            Self::InvalidAuthorization => "invalid-authorization",
         }
     }
 }
@@ -394,6 +423,7 @@ pub enum NativeSdkError {
     InvalidTransaction { detail: String },
     InvalidMessageSignature { detail: String },
     CoreError { detail: String },
+    InvalidAuthorization { detail: String },
 }
 
 impl NativeSdkError {
@@ -407,6 +437,7 @@ impl NativeSdkError {
             Self::InvalidTransaction { .. } => NativeSdkErrorCode::InvalidTransaction,
             Self::InvalidMessageSignature { .. } => NativeSdkErrorCode::InvalidMessageSignature,
             Self::CoreError { .. } => NativeSdkErrorCode::CoreError,
+            Self::InvalidAuthorization { .. } => NativeSdkErrorCode::InvalidAuthorization,
         }
     }
 
@@ -419,7 +450,8 @@ impl NativeSdkError {
             | Self::IdentityMismatch { detail }
             | Self::InvalidTransaction { detail }
             | Self::InvalidMessageSignature { detail }
-            | Self::CoreError { detail } => detail,
+            | Self::CoreError { detail }
+            | Self::InvalidAuthorization { detail } => detail,
         }
     }
 
@@ -434,6 +466,7 @@ impl NativeSdkError {
             NativeSdkErrorCode::InvalidTransaction => Self::InvalidTransaction { detail },
             NativeSdkErrorCode::InvalidMessageSignature => Self::InvalidMessageSignature { detail },
             NativeSdkErrorCode::CoreError => Self::CoreError { detail },
+            NativeSdkErrorCode::InvalidAuthorization => Self::InvalidAuthorization { detail },
         }
     }
 }
@@ -455,6 +488,7 @@ impl From<SdkError> for NativeSdkError {
             SdkErrorCode::InvalidProtectedData => NativeSdkErrorCode::InvalidProtectedData,
             SdkErrorCode::IdentityMismatch => NativeSdkErrorCode::IdentityMismatch,
             SdkErrorCode::InvalidTransaction => NativeSdkErrorCode::InvalidTransaction,
+            SdkErrorCode::InvalidAuthorization => NativeSdkErrorCode::InvalidAuthorization,
             SdkErrorCode::InvalidMessageSignature => NativeSdkErrorCode::InvalidMessageSignature,
             SdkErrorCode::CoreError => NativeSdkErrorCode::CoreError,
             _ => NativeSdkErrorCode::CoreError,

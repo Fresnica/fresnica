@@ -481,6 +481,31 @@ class FresnicaCoreModule(
     }
 
     @ReactMethod
+    fun signSorobanAuthorizationXdrWithPasscode(
+        envelopeJson: String,
+        appPasscode: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdrBase64: String,
+        networkPassphrase: String,
+        promise: Promise,
+    ) {
+        if (!requireNonBlank(networkPassphrase, "networkPassphrase", promise)) return
+        val entry = decodeBase64(authorizationEntryXdrBase64, "authorizationEntryXdrBase64", promise) ?: return
+        try {
+            val signed = core.signSorobanAuthorizationXdrWithPasscode(
+                envelopeJson,
+                appPasscode,
+                expectedSignerPublicKey,
+                entry,
+                networkPassphrase,
+            )
+            promise.resolve(Base64.encodeToString(signed, Base64.NO_WRAP))
+        } catch (error: Throwable) {
+            reject(promise, error)
+        }
+    }
+
+    @ReactMethod
     fun signWithSystemAuth(
         envelopeJson: String,
         expectedSignerPublicKey: String,
@@ -689,6 +714,7 @@ class FresnicaCoreModule(
             is NativeSdkException.InvalidProtectedData -> promise.reject(ERROR_INVALID_PROTECTED_DATA, error.detail, error)
             is NativeSdkException.IdentityMismatch -> promise.reject(ERROR_IDENTITY_MISMATCH, error.detail, error)
             is NativeSdkException.InvalidTransaction -> promise.reject(ERROR_INVALID_TRANSACTION, error.detail, error)
+            is NativeSdkException.InvalidAuthorization -> promise.reject(ERROR_INVALID_AUTHORIZATION, error.detail, error)
             is NativeSdkException.InvalidMessageSignature -> promise.reject(ERROR_INVALID_MESSAGE_SIGNATURE, error.detail, error)
             is NativeSdkException.CoreException -> promise.reject(ERROR_CORE, error.detail, error)
             is KeyPermanentlyInvalidatedException -> promise.reject(
@@ -738,6 +764,7 @@ class FresnicaCoreModule(
         private const val ERROR_IDENTITY_MISMATCH = "identity-mismatch"
         private const val ERROR_INVALID_TRANSACTION = "invalid-transaction"
         private const val ERROR_INVALID_MESSAGE_SIGNATURE = "invalid-message-signature"
+        private const val ERROR_INVALID_AUTHORIZATION = "invalid-authorization"
         private const val ERROR_CORE = "core-error"
         private const val ERROR_AUTH_IN_PROGRESS = "auth-in-progress"
         private const val ERROR_USER_CANCEL = "user-cancel"

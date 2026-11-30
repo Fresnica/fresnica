@@ -27,6 +27,7 @@ const REQUIRED_METHODS = [
   'removeSystemAuthDomain',
   'signMessageWithSystemAuth',
   'signMessageWithPasscode',
+  'signSorobanAuthorizationXdrWithPasscode',
   'signWithSystemAuth',
   'signWithPasscode',
 ];
@@ -38,6 +39,10 @@ const FORBIDDEN_FRAMEWORK_METHODS = [
   'signMessage',
   'prepareMessageSigning',
   'verifyMessageSignature',
+  'signSorobanAuthorizationXdr',
+  'signSorobanAuthorizationXdrWithSystemAuth',
+  'prepareSorobanAuthorizationSigning',
+  'applySorobanEd25519Signature',
 ];
 
 test('Android adapter targets Native SDK and preserves the reviewed JS surface', async () => {
@@ -56,6 +61,8 @@ test('Android adapter targets Native SDK and preserves the reviewed JS surface',
   }
   assert.match(source, /message\.toByteArray\(Charsets\.UTF_8\)/, 'Android must encode the reviewed dapp message as explicit UTF-8');
   assert.match(source, /authorization\.verifyProtectedSignerPassphrase\(/, 'Android passphrase verification must stay behind the native authorization facade');
+  assert.match(source, /core\.signSorobanAuthorizationXdrWithPasscode\(\s*envelopeJson,\s*appPasscode,\s*expectedSignerPublicKey,\s*entry,\s*networkPassphrase,/s);
+  assert.match(source, /NativeSdkException\.InvalidAuthorization -> promise\.reject\(ERROR_INVALID_AUTHORIZATION/);
   assert.match(source, /authorization\.signWithPasscode\(\s*envelopeJson,\s*appPasscode,\s*expectedSignerPublicKey,\s*transactionXdr,\s*networkPassphrase,/s, 'Android must forward the exact signer, transaction bytes and network to Native SDK');
 });
 
@@ -95,6 +102,8 @@ test('Apple adapter targets Native SDK and preserves the reviewed bridge surface
   }
   assert.match(source, /Data\(message\.utf8\)/, 'Apple must encode the reviewed dapp message as explicit UTF-8');
   assert.match(source, /authorization\.verifyProtectedSignerPassphrase\(/, 'Apple passphrase verification must stay behind the native authorization facade');
+  assert.match(source, /core\.signSorobanAuthorizationXdrWithPasscode\(\s*envelopeJson: envelopeJson,\s*appPasscode: appPasscode,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*authorizationEntryXdr: entry,\s*networkPassphrase: networkPassphrase/s);
+  assert.match(source, /\.InvalidAuthorization\(detail\): return \("invalid-authorization", detail\)/);
   assert.match(source, /authorization\.signWithPasscode\(\s*envelopeJson: envelopeJson,\s*appPasscode: appPasscode,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*transactionXdr: transactionXdr,\s*networkPassphrase: networkPassphrase/s, 'Apple must forward the exact signer, transaction bytes and network to Native SDK');
 });
 

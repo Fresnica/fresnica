@@ -111,6 +111,14 @@ RCT_EXTERN_METHOD(signMessageWithPasscode:(NSString *)envelopeJson
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(signSorobanAuthorizationXdrWithPasscode:(NSString *)envelopeJson
+                  appPasscode:(NSString *)appPasscode
+                  expectedSignerPublicKey:(NSString *)expectedSignerPublicKey
+                  authorizationEntryXdrBase64:(NSString *)authorizationEntryXdrBase64
+                  networkPassphrase:(NSString *)networkPassphrase
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(signWithSystemAuth:(NSString *)envelopeJson
                   expectedSignerPublicKey:(NSString *)expectedSignerPublicKey
                   transactionXdrBase64:(NSString *)transactionXdrBase64

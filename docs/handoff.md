@@ -53,9 +53,9 @@ Current foundation includes:
 - RefPython Soroban simulation/assembly/review plus source-account and detached Classic G-account authorization/signing/submission semantics over official `stellar-sdk`, with reviewed authorization expiry, exact assembled/authorized-object binding, explicit restore handling, and Testnet submit/status reconciliation;
 - `reference/rust-client` `RpcGateway` plus Soroban prepare/review/authorize/sign/submit semantics over official Protocol-28 `stellar-rpc-client`, keeping Soroban simulation/state/submission on RPC while reusing the existing Horizon-backed Classic signer/threshold lookup for envelope authorization;
 - an opt-in RefPython Ledger Stellar HID provider layered above Core's external Ed25519 prepare/apply boundary, with deterministic SEP-5/APDU/request-binding tests and a successful physical macOS Testnet clear-signing proof using Ledger Stellar app 6.0.3, path `m/44'/148'/0'`, Blind Signing disabled, and transaction `f91abc8bd8af37484bbb0c3c0e933e454df3131bb6b21598715e3af8f2beb4b0`;
-- published Native SDK v0.3.0 (`native-sdk-v0.3.0`) as the current Mobile baseline: Native Binding API 3 / SDK API 5 / Core Client API 5, built and released from exact main commit `b1d0427ec5c5398c3bb2e01b886e4e3084e46a73`.
+- Native SDK v0.4.0 (`native-sdk-v0.4.0`) release contract: Native Binding API 4 / SDK API 5 / Core Client API 5, RN adapter 0.4.0. It adds [protected detached Soroban authorization signing](platforms/mobile/protected-soroban-authorization-signing.md). Pin the published AAR/XCFramework artifacts and verify checksums; the release manifest records the exact commit. The v0.3.1 transaction-signing contract remains valid.
 
-The shared repository is now in **demand-driven maintenance**. Do not proactively expand Core merely to complete speculative protocol/provider surfaces. Keep protocol awareness current and fail closed; resume implementation when a real consumer/provider or an upstream security-significant change supplies evidence. Mobile can now consume `native-sdk-v0.3.0` for SEP-53 dapp challenges.
+The shared repository is now in **demand-driven maintenance**. Do not proactively expand Core merely to complete speculative protocol/provider surfaces. Keep protocol awareness current and fail closed; resume implementation when a real consumer/provider or an upstream security-significant change supplies evidence. Mobile consumes the v0.4.0 release for SEP-53, transaction and detached Soroban authorization signing.
 
 ## 3. Security boundary
 
@@ -118,7 +118,7 @@ Resume this repository when one of these triggers exists:
 3. a concrete provider such as passkey/C-account or an additional hardware/signer form needs a proven shared security primitive;
 4. a security, dependency, release-pipeline or portable-backup issue requires a shared fix.
 
-Otherwise product work belongs in the independent product repository. The next concrete consumer milestone is Mobile adoption of `native-sdk-v0.3.0`, including the first SEP-53 dapp challenge/session flow; its transport/session policy remains Mobile-owned.
+Otherwise product work belongs in the independent product repository. The next concrete consumer milestone is Mobile adoption of the published `native-sdk-v0.4.0` and the detached Soroban authorization signing contract; its review, transport and session policy remain Mobile-owned.
 
 ## 8. Known repository administration gaps
 
