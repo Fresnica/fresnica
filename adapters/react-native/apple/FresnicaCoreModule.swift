@@ -422,6 +422,34 @@ public final class FresnicaCoreModule: NSObject {
         }
     }
 
+    @objc(signSorobanAuthorizationXdrWithPasscode:appPasscode:expectedSignerPublicKey:authorizationEntryXdrBase64:networkPassphrase:resolver:rejecter:)
+    public func signSorobanAuthorizationXdrWithPasscode(
+        _ envelopeJson: String,
+        appPasscode: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdrBase64: String,
+        networkPassphrase: String,
+        resolver resolve: @escaping FresnicaPromiseResolveBlock,
+        rejecter reject: @escaping FresnicaPromiseRejectBlock
+    ) {
+        guard requireNonBlank(networkPassphrase, field: "networkPassphrase", reject: reject) else { return }
+        guard let entry = decodeBase64(
+            authorizationEntryXdrBase64, field: "authorizationEntryXdrBase64", reject: reject
+        ) else { return }
+        do {
+            let signed = try core.signSorobanAuthorizationXdrWithPasscode(
+                envelopeJson: envelopeJson,
+                appPasscode: appPasscode,
+                expectedSignerPublicKey: expectedSignerPublicKey,
+                authorizationEntryXdr: entry,
+                networkPassphrase: networkPassphrase
+            )
+            resolve(signed.base64EncodedString())
+        } catch {
+            rejectNativeError(error, with: reject)
+        }
+    }
+
     @objc(signWithSystemAuth:expectedSignerPublicKey:transactionXdrBase64:networkPassphrase:reason:resolver:rejecter:)
     public func signWithSystemAuth(
         _ envelopeJson: String,
@@ -606,6 +634,7 @@ public final class FresnicaCoreModule: NSObject {
             case let .InvalidProtectedData(detail): return ("invalid-protected-data", detail)
             case let .IdentityMismatch(detail): return ("identity-mismatch", detail)
             case let .InvalidTransaction(detail): return ("invalid-transaction", detail)
+            case let .InvalidAuthorization(detail): return ("invalid-authorization", detail)
             case let .InvalidMessageSignature(detail): return ("invalid-message-signature", detail)
             case let .CoreError(detail): return ("core-error", detail)
             @unknown default:
