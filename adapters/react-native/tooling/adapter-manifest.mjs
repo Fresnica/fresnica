@@ -96,6 +96,7 @@ export async function createManifest({ projectDir, artifacts = {}, contractPath 
     adapterSourceVersion: contract.adapterSourceVersion,
     jsModuleName: contract.jsModuleName,
     protectedSoftwareTransactionSigningContract: contract.protectedSoftwareTransactionSigningContract,
+    protectedSorobanAuthorizationSigningContract: contract.protectedSorobanAuthorizationSigningContract,
     androidHostDependencies: (contract.androidHostDependencies ?? []).map((dependency) =>
       dependency.replace('<frameworkVersion>', frameworkVersion),
     ),
@@ -114,6 +115,7 @@ const COMPATIBILITY_FIELDS = [
   'adapterSourceVersion',
   'jsModuleName',
   'protectedSoftwareTransactionSigningContract',
+  'protectedSorobanAuthorizationSigningContract',
   'androidHostDependencies',
   'appleHostLinkerFlags',
 ];
@@ -156,6 +158,7 @@ export async function verifyManifest({ projectDir, manifestPath, contractPath = 
     adapterSourceVersion: contract.adapterSourceVersion,
     jsModuleName: contract.jsModuleName,
     protectedSoftwareTransactionSigningContract: contract.protectedSoftwareTransactionSigningContract,
+    protectedSorobanAuthorizationSigningContract: contract.protectedSorobanAuthorizationSigningContract,
     androidHostDependencies: (contract.androidHostDependencies ?? []).map((dependency) =>
       dependency.replace('<frameworkVersion>', frameworkVersion),
     ),

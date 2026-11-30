@@ -41,7 +41,8 @@ test('creates and verifies the compatibility manifest', async () => {
 
   assert.equal(manifest.framework, 'react-native');
   assert.equal(manifest.frameworkVersion, '0.74.2');
-  assert.equal(manifest.nativeBindingApiVersion, 3);
+  assert.equal(manifest.nativeBindingApiVersion, 4);
+  assert.equal(manifest.protectedSorobanAuthorizationSigningContract, 'fresnica-protected-soroban-authorization-signing-v1');
   assert.equal(manifest.protectedSoftwareTransactionSigningContract, 'fresnica-protected-software-transaction-signing-v1');
   assert.ok(manifest.androidHostDependencies.includes('com.facebook.react:react-android:0.74.2'));
   assert.deepEqual(manifest.appleHostLinkerFlags, ['-ObjC']);
