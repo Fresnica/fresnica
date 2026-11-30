@@ -331,9 +331,12 @@ The canonical adapter exposes:
 - `hasSystemAuthDomain`
 - `initializeSystemAuth`
 - `registerSignerSystemAuth`
+- `verifyProtectedSignerPassphrase`
 - `hasSignerSystemAuth`
 - `removeSignerSystemAuth`
 - `removeSystemAuthDomain`
+- `signMessageWithSystemAuth`
+- `signMessageWithPasscode`
 - `signWithSystemAuth`
 - `signWithPasscode`
 - `signSorobanAuthorizationXdrWithPasscode`
