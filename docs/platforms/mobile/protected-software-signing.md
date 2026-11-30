@@ -49,7 +49,7 @@ The transaction hash under the same network must be identical before and after s
 
 Final transaction-envelope signing and detached `SorobanAuthorizationEntry` signing are separate domains.
 
-If an invocation needs detached G-address authorization, Mobile completes that authorization through the Soroban authorization signing API first. It then signs the final reviewed transaction envelope through `signWithPasscode` / `signWithSystemAuth`.
+If an invocation needs detached G-address authorization, Mobile completes that authorization first using the separate [Protected Soroban Authorization Entry Signing contract](protected-soroban-authorization-signing.md) (Native SDK v0.4.0 or later conforming release). It then signs the final reviewed transaction envelope through `signWithPasscode` / `signWithSystemAuth`.
 
 ## Error behavior
 

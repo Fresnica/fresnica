@@ -39,6 +39,7 @@ A Mobile Feature is a local product/code-organization unit. It is not the cross-
 - [Framework adapter](framework-adapter.md) - React Native adapter source/binary contract.
 - [System authentication](system-auth.md) - Mobile system-auth lifecycle.
 - [Protected software transaction signing](protected-software-signing.md) - required Mobile contract for `signWithPasscode` / `signWithSystemAuth`, including Soroban transaction XDR.
+- [Protected Soroban authorization signing](protected-soroban-authorization-signing.md) - passcode-only detached entry contract introduced in Native SDK v0.4.0.
 - [Security vault mapping](security-vault-contract.md) - detailed Mobile persistence/native security mapping.
 
 ## Migration/reference material
