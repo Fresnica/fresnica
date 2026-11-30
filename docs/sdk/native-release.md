@@ -16,7 +16,7 @@ native-sdk-vMAJOR.MINOR.PATCH
 
 Pre-1.0 consumers must pin an exact release. `NATIVE_BINDING_API_VERSION`, `SDK_API_VERSION` and `CLIENT_API_VERSION` remain independent runtime/API compatibility versions and are recorded in the release manifest; changing one of those constants requires explicit compatibility review even when the package version also changes.
 
-The current development source is `0.3.0` / Native Binding API 3 / SDK API 5 / Core Client API 5 because the Mobile dapp consumer requires SEP-53 message signing. This is source state, not a published release marker. The latest published Mobile security baseline remains `native-sdk-v0.2.1` until a separate reviewed `0.3.0` release marker is added.
+The v0.4.0 release contract uses Native Binding API 4 / SDK API 5 / Core Client API 5 and adds [protected detached Soroban authorization entry signing](../platforms/mobile/protected-soroban-authorization-signing.md). The existing transaction and SEP-53 signing domains are unchanged.
 
 A release is immutable. The release workflow refuses to replace an existing tag/release. A correction requires a new package version and marker.
 
@@ -93,7 +93,7 @@ dependencies {
 
 JNA is required by the UniFFI Kotlin runtime. Fresnica intentionally does not build a fat AAR just to hide these dependencies. A future Maven publication may carry the same dependency contract in POM/module metadata without changing the Native SDK API.
 
-Before staging the release AAR, CI compiles `bindings/native/tests/android-consumer` through `validate-android-consumer.sh` against the raw AAR and the marker-declared dependency set. This is the direct-consumer acceptance check for the GitHub-file distribution shape.
+Before staging the release AAR, CI compiles `bindings/native/tests/android-consumer` through `validate-android-consumer.sh` against the raw AAR and the marker-declared dependency set. This is the direct-consumer acceptance check for the GitHub-file distribution shape. From v0.4.0 onward, release candidates and release artifacts must also pass the Android emulator and iOS Simulator protected signing tests using the shared transaction and detached authorization vectors before publication.
 
 ### Apple
 
@@ -131,4 +131,4 @@ The release manifest starts from the reviewed marker and adds immutable build id
 
 This keeps expensive Android/Xcode packaging off ordinary `main` pushes while preserving a reproducible release path.
 
-The old `mobile-sdk-v0.1.0` release is a frozen legacy compatibility artifact. Its release workflow is preserved in Git history/tagged source rather than kept as an active publisher on `main`. The generalized product line began with `native-sdk-v0.1.0` and uses the independent `native-sdk-v*` tag namespace. The current Mobile security/HD baseline is `native-sdk-v0.2.1` (Native package 0.2.1 / Native Binding API 2 / SDK API 3 / Core Client API 3). `native-sdk-v0.2.0` established the new UX/security contract but is superseded by v0.2.1, which fixes device-domain commit/cleanup failure semantics and carries the aligned Mobile handoff documentation.
+The old `mobile-sdk-v0.1.0` release is a frozen legacy compatibility artifact. Its release workflow is preserved in Git history/tagged source rather than kept as an active publisher on `main`. The generalized product line began with `native-sdk-v0.1.0` and uses the independent `native-sdk-v*` tag namespace. The v0.2.1 Mobile security/HD baseline was Native Binding API 2 / SDK API 3 / Core Client API 3; later releases supersede it. `native-sdk-v0.2.0` established the new UX/security contract but is superseded by v0.2.1, which fixes device-domain commit/cleanup failure semantics and carries the aligned Mobile handoff documentation.
