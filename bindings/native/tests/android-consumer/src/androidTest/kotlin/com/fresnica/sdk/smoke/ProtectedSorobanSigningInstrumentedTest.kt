@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.fresnica.sdk.FresnicaSdkApi
+import com.fresnica.sdk.NativeSdkException
 import com.fresnica.sdk.security.FresnicaSignerAuthorization
 import com.fresnica.sdk.security.WalletUnlockKeyStore
 import org.json.JSONObject
@@ -74,6 +75,42 @@ class ProtectedSorobanSigningInstrumentedTest {
                 )
             }
         assertTrue(wrongIdentity.isFailure)
+        assertArrayEquals(original, unsigned)
+    }
+
+    @Test
+    fun signsDetachedAuthorizationThroughNativeBinding() {
+        val case = assetJson("soroban-authorization-signing-v1.json")
+            .getJSONArray("cases").getJSONObject(0)
+        val publicKey = case.getString("public_key")
+        val network = case.getString("network_passphrase")
+        val passcode = "test-passphrase"
+        val unsigned = Base64.decode(case.getString("unsigned_entry_xdr_base64"), Base64.DEFAULT)
+        val original = unsigned.copyOf()
+        val expected = Base64.decode(case.getString("signed_entry_xdr_base64"), Base64.DEFAULT)
+        val api = FresnicaSdkApi()
+        assertTrue(api.version().nativeBindingApiVersion.toInt() == 4)
+        val protectedSigner = api.protectSecret(case.getString("secret"), passcode, publicKey)
+
+        fun sign(
+            entry: ByteArray = unsigned,
+            pass: String = passcode,
+            signer: String = publicKey,
+            net: String = network,
+        ): ByteArray = api.signSorobanAuthorizationXdrWithPasscode(
+            protectedSigner.envelopeJson, pass, signer, entry, net,
+        )
+
+        val signed = sign()
+        assertArrayEquals(expected, signed)
+        assertFalse(Arrays.equals(expected, sign(net = "Public Global Stellar Network ; September 2015")))
+        assertTrue(runCatching { sign(pass = "wrong-passphrase") }.exceptionOrNull() is NativeSdkException.InvalidPasscode)
+        assertTrue(runCatching {
+            sign(signer = "GAXUGZINCMWFE5WPBMF4H75RYIH522TEGLZHGI7QXRDNGLEUFZJ4RWNY")
+        }.exceptionOrNull() is NativeSdkException.IdentityMismatch)
+        assertTrue(runCatching { sign(net = " ") }.exceptionOrNull() is NativeSdkException.InvalidInput)
+        assertTrue(runCatching { sign(entry = byteArrayOf(1, 2, 3)) }.exceptionOrNull() is NativeSdkException.InvalidAuthorization)
+        assertTrue(runCatching { sign(entry = signed) }.exceptionOrNull() is NativeSdkException.InvalidAuthorization)
         assertArrayEquals(original, unsigned)
     }
 
