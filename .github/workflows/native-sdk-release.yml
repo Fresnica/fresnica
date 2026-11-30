@@ -114,6 +114,11 @@ jobs:
             test "$(jq -c '.android.host_dependencies' "$marker")" = '["org.jetbrains.kotlin:kotlin-stdlib:1.9.24","net.java.dev.jna:jna:5.12.1@aar","androidx.annotation:annotation:1.8.2"]'
             test "$(jq -r '.apple.minimum_ios' "$marker")" = "13.4"
             test "$(jq -r '.apple.minimum_macos' "$marker")" = "12.0"
+            if [ "$native_api" -ge 4 ]; then
+              test "$(jq -r '.protected_software_transaction_signing_contract' "$marker")" = "$(jq -r '.protectedSoftwareTransactionSigningContract' adapters/react-native/adapter-contract.json)"
+              test "$(jq -r '.protected_soroban_authorization_signing_contract' "$marker")" = "$(jq -r '.protectedSorobanAuthorizationSigningContract' adapters/react-native/adapter-contract.json)"
+              test "$(jq -r '.protected_soroban_authorization_signing_contract' "$marker")" != "null"
+            fi
           fi
 
           publish=false
@@ -212,6 +217,23 @@ jobs:
           AAR="$(find bindings/native/platform/android/build/outputs/aar -type f -name '*release.aar' -print -quit)"
           mkdir -p dist
           cp "$AAR" "dist/fresnica-native-sdk-${{ needs.prepare.outputs.version }}.aar"
+      - name: Select release AAR for instrumentation
+        run: |
+          AAR="$(find dist -type f -name '*.aar' -print -quit)"
+          test -s "$AAR"
+          echo "FRESNICA_NATIVE_AAR=$(realpath "$AAR")" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run protected transaction and authorization signing on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: gradle -p bindings/native/tests/android-consumer connectedDebugAndroidTest --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: native-sdk-android-${{ needs.prepare.outputs.version }}
@@ -245,6 +267,11 @@ jobs:
             zip -qry "../FresnicaSDK-${{ needs.prepare.outputs.version }}-apple.zip" \
               FresnicaSDK.xcframework FresnicaSDKFFI.xcframework
           )
+      - name: Run protected transaction and authorization signing on staged Apple release
+        run: |
+          ZIP="$(find dist -type f -name '*-apple.zip' -print -quit)"
+          test -s "$ZIP"
+          bash bindings/native/scripts/validate-apple-signing.sh "$ZIP"
       - uses: actions/upload-artifact@v4
         with:
           name: native-sdk-apple-${{ needs.prepare.outputs.version }}

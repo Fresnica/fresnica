@@ -22,5 +22,7 @@
   "apple": {
     "minimum_ios": "13.4",
     "minimum_macos": "12.0"
-  }
+  },
+  "protected_software_transaction_signing_contract": "fresnica-protected-software-transaction-signing-v1",
+  "protected_soroban_authorization_signing_contract": "fresnica-protected-soroban-authorization-signing-v1"
 }

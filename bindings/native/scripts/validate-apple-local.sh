@@ -125,6 +125,14 @@ xcrun --sdk macosx swiftc \
   -I "$MACOS_FFI_HEADERS" \
   -typecheck "$OUTPUT_DIR/consumer-smoke.swift"
 
+# Compile the canonical Swift adapter against the packaged Native SDK API.
+xcrun --sdk iphonesimulator swiftc \
+  -target "arm64-apple-ios${DEPLOYMENT_TARGET}-simulator" \
+  -sdk "$SDK" \
+  -F "$(dirname "$SDK_FRAMEWORK")" \
+  -I "$FFI_HEADERS" \
+  -typecheck "$CRATE_DIR/../../adapters/react-native/apple/FresnicaCoreModule.swift"
+
 if grep -R -q -E 'ReactNative|RCTBridge|Flutter' "$SDK_XCFRAMEWORK"; then
   echo "framework-specific adapter code leaked into FresnicaSDK.xcframework" >&2
   exit 1
