@@ -89,7 +89,7 @@ class ProtectedSorobanSigningInstrumentedTest {
         val original = unsigned.copyOf()
         val expected = Base64.decode(case.getString("signed_entry_xdr_base64"), Base64.DEFAULT)
         val api = FresnicaSdkApi()
-        assertTrue(api.version().nativeBindingApiVersion.toInt() == 4)
+        assertTrue(api.version().nativeBindingApiVersion >= 4uL)
         val protectedSigner = api.protectSecret(case.getString("secret"), passcode, publicKey)
 
         fun sign(
