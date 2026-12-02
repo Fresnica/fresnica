@@ -44,7 +44,7 @@ cargo ndk \
   -t x86_64 \
   -t arm64-v8a \
   -o "$JNI_DIR" \
-  build --release
+  build --locked --release
 
 for abi in "${ABIS[@]}"; do
   library="$JNI_DIR/$abi/libfresnica_native_sdk.so"
@@ -63,13 +63,13 @@ done
 
 # Generate the stable Kotlin native API from host metadata. Framework-specific
 # adapter source is deliberately not part of this package.
-cargo build --release
+cargo build --locked --release
 HOST_LIBRARY="target/release/libfresnica_native_sdk.so"
 if [ "$(uname -s)" = "Darwin" ]; then
   HOST_LIBRARY="target/release/libfresnica_native_sdk.dylib"
 fi
 
-cargo run --features bindgen --bin uniffi-bindgen -- \
+cargo run --locked --features bindgen --bin uniffi-bindgen -- \
   generate --library "$HOST_LIBRARY" \
   --language kotlin --out-dir "$KOTLIN_DIR"
 

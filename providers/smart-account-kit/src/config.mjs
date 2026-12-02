@@ -1,5 +1,5 @@
 export const SMART_ACCOUNT_KIT_PROVIDER_ID = 'stellar-smart-account-kit';
-export const SMART_ACCOUNT_KIT_VERSION = '0.6.2';
+export const SMART_ACCOUNT_KIT_VERSION = '0.11.0';
 
 export const STELLAR_TESTNET_SMART_ACCOUNT = Object.freeze({
   network: 'testnet',

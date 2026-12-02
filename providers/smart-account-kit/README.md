@@ -16,7 +16,7 @@ No `WalletUnlockKey`, Fresnica protected envelope, mnemonic or Stellar secret is
 
 ## Upstream pin
 
-The prototype is pinned to `smart-account-kit` **0.6.2**. The package is pre-1.0, so update the provider deliberately when the upstream API or deployed contracts change. Upstream currently warns that the SDK/demo/relayer integration has **not undergone an independent security audit**; this Fresnica provider is therefore a Testnet interoperability prototype, not a production/mainnet approval.
+The Testnet prototype pins `smart-account-kit` **0.11.0** and Stellar JS SDK **17.4.0**. Upstream describes the SDK/demo/relayer integration as unaudited. Verify the upstream API and deployed contract identities when changing the provider pin.
 
 The checked-in Testnet configuration mirrors the upstream Protocol 27 demo deployment published on 2026-07-09:
 
@@ -43,7 +43,7 @@ There is intentionally no wrapper for upstream `kit.sign()`: current `smart-acco
 
 Raw WebAuthn registration/authentication responses and passkey public-key material are not returned by the normalized provider lifecycle API. The provider exposes the credential ID only as the external signer reference needed to reconnect/discover smart accounts.
 
-The pinned Protocol 27 WebAuthn verifier requires both User Present (UP) and User Verified (UV) authenticator flags. Upstream `smart-account-kit` 0.6.2 currently requests `userVerification: "preferred"` for registration, discovery authentication and transaction signing, which may legally return an assertion with UV=0 and then fail on-chain with verifier error 3117. Fresnica injects a WebAuthn adapter that tightens every ceremony to `userVerification: "required"`; it does not weaken or bypass verifier checks.
+The pinned Protocol 27 WebAuthn verifier requires both User Present (UP) and User Verified (UV) authenticator flags. Smart Account Kit 0.11.0 requests `userVerification: "required"`. Fresnica also enforces this setting in the WebAuthn adapter for registration, discovery and signing.
 
 ## Local contract tests
 

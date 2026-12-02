@@ -10,9 +10,9 @@ from stellar_sdk.sep.stellar_web_authentication import read_challenge_transactio
 
 from .errors import FresnicaError, NetworkError
 from .models import Asset
+from .public_http import fetch_body, fetch_json
 
 
-MAX_STELLAR_TOML_BYTES = 1_000_000
 REQUEST_TIMEOUT = 5
 
 
@@ -224,15 +224,10 @@ class AnchorService:
             )
         endpoint = capabilities.web_auth_url
         try:
-            response = self.session.get(
-                endpoint,
-                params={"account": wallet.address()},
-                timeout=self.timeout,
-                allow_redirects=False,
+            challenge_payload = fetch_json(
+                self.session.get, endpoint,
+                params={"account": wallet.address()}, timeout=self.timeout,
             )
-            _reject_redirect(response, endpoint)
-            response.raise_for_status()
-            challenge_payload = response.json()
         except (requests.RequestException, ValueError) as exc:
             raise NetworkError("Unable to request SEP-10 authentication challenge") from exc
         if not isinstance(challenge_payload, dict):
@@ -268,14 +263,9 @@ class AnchorService:
     def _stellar_toml(self, domain: str) -> dict:
         url = f"https://{domain}/.well-known/stellar.toml"
         try:
-            response = self.session.get(url, timeout=self.timeout, allow_redirects=False)
-            _reject_redirect(response, url)
-            response.raise_for_status()
+            content = fetch_body(self.session.get, url, timeout=self.timeout)
         except requests.RequestException as exc:
             raise NetworkError(f"Unable to load stellar.toml from {domain}") from exc
-        content = response.content
-        if len(content) > MAX_STELLAR_TOML_BYTES:
-            raise NetworkError(f"stellar.toml from {domain} is too large")
         try:
             return tomllib.loads(content.decode("utf-8"))
         except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
@@ -283,10 +273,7 @@ class AnchorService:
 
     def _json(self, url: str) -> dict:
         try:
-            response = self.session.get(url, timeout=self.timeout, allow_redirects=False)
-            _reject_redirect(response, url)
-            response.raise_for_status()
-            value = response.json()
+            value = fetch_json(self.session.get, url, timeout=self.timeout)
         except (requests.RequestException, ValueError) as exc:
             raise NetworkError(f"Unable to load anchor info from {url}") from exc
         if not isinstance(value, dict):
@@ -295,22 +282,12 @@ class AnchorService:
 
     def _get_json(self, url: str, *, params=None, headers=None, allow_403: bool = False) -> dict:
         try:
-            kwargs = {
-                "params": params,
-                "timeout": self.timeout,
-                "allow_redirects": False,
-            }
-            if headers:
-                kwargs["headers"] = headers
-            response = self.session.get(url, **kwargs)
-            _reject_redirect(response, url)
-            try:
-                value = response.json()
-            except ValueError:
-                value = None
-            if allow_403 and getattr(response, "status_code", 200) == 403 and isinstance(value, dict):
-                return value
-            response.raise_for_status()
+            value = fetch_json(
+                self.session.get, url, params=params, headers=headers,
+                timeout=self.timeout, allow_403=allow_403,
+            )
+        except ValueError:
+            value = None
         except requests.RequestException as exc:
             raise NetworkError(f"Unable to call anchor endpoint {url}") from exc
         if not isinstance(value, dict):
@@ -319,17 +296,10 @@ class AnchorService:
 
     def _post_json(self, url: str, *, data=None, json_body=None, headers=None) -> dict:
         try:
-            response = self.session.post(
-                url,
-                data=data,
-                json=json_body,
-                headers=headers,
-                timeout=self.timeout,
-                allow_redirects=False,
+            value = fetch_json(
+                self.session.post, url, data=data, json=json_body,
+                headers=headers, timeout=self.timeout,
             )
-            _reject_redirect(response, url)
-            response.raise_for_status()
-            value = response.json()
         except (requests.RequestException, ValueError) as exc:
             raise NetworkError(f"Unable to call anchor endpoint {url}") from exc
         if not isinstance(value, dict):
@@ -352,12 +322,6 @@ def _endpoint(value) -> str | None:
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise NetworkError("Anchor endpoint must be an HTTPS URL without embedded credentials")
     return text
-
-
-def _reject_redirect(response, url: str) -> None:
-    status = getattr(response, "status_code", None)
-    if isinstance(status, int) and 300 <= status < 400:
-        raise NetworkError(f"Anchor endpoint {url} returned HTTP {status}; redirects are not allowed")
 
 
 def _url_host(value: str) -> str:

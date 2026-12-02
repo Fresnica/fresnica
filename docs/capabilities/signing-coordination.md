@@ -77,7 +77,7 @@ The signer must preserve these bindings:
 
 The source account is therefore covered by the signed transaction bytes. It is **not** required to equal the signer public key: Stellar multisig can authorize an account with another Ed25519 signer. Ledger Authorization decides whether the expected signer is authorized for the prepared account/transaction; protected signing only proves that the requested key signed the reviewed bytes.
 
-Soroban `SorobanAuthorizationEntry` signatures are a separate signing domain. When a contract invocation needs detached G-address authorization entries, those entries are authorized separately before the final transaction envelope is signed. Mobile must follow [Protected Soroban Authorization Entry Signing](../platforms/mobile/protected-soroban-authorization-signing.md), contract ID `fresnica-protected-soroban-authorization-signing-v1`.
+Soroban `SorobanAuthorizationEntry` signatures are a separate signing domain. When a contract invocation needs detached G-address authorization entries, those entries are authorized separately before the final transaction envelope is signed. Mobile follows [Protected Soroban Authorization Entry Signing](../platforms/mobile/protected-soroban-authorization-signing.md), contract ID `fresnica-protected-soroban-authorization-signing-v2` for biometric and passcode signing.
 
 The cross-platform regression fixture is [`../../spec/test-vectors/protected-soroban-signing-v1.json`](../../spec/test-vectors/protected-soroban-signing-v1.json). It is a live Blend Testnet `InvokeHostFunction` transaction and fixes the source account, contract/function, exact unsigned XDR, Testnet hash, wrong-network hash and expected final signed XDR.
 

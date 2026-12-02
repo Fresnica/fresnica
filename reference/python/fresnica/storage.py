@@ -11,8 +11,24 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from tempfile import mkstemp
 
 from .errors import WalletExistsError, WalletNotFoundError
+
+
+def atomic_write_text(path: Path, text: str, *, overwrite: bool) -> None:
+    fd, temporary = mkstemp(prefix=".fresnica-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        if overwrite:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 @dataclass
@@ -145,23 +161,16 @@ class FileWalletStorage(WalletStorage):
         digest = hashlib.sha256(name.encode("utf-8")).hexdigest()
         return self.directory / f"{digest}.wallet.json"
 
-    def _atomic_write(self, path: Path, text: str) -> None:
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(text, encoding="utf-8")
-        try:
-            os.chmod(temporary, 0o600)
-        except OSError:
-            pass
-        os.replace(temporary, path)
-
     def save(self, wallet: WalletRecord, overwrite: bool = False):
         path = self._path(wallet.name)
-        if path.exists() and not overwrite:
-            raise WalletExistsError(f"Wallet already exists: {wallet.name}")
-        self._atomic_write(
-            path,
-            json.dumps(wallet.to_dict(), ensure_ascii=False, indent=2) + "\n",
-        )
+        try:
+            atomic_write_text(
+                path,
+                json.dumps(wallet.to_dict(), ensure_ascii=False, indent=2) + "\n",
+                overwrite=overwrite,
+            )
+        except FileExistsError as exc:
+            raise WalletExistsError(f"Wallet already exists: {wallet.name}") from exc
 
     def load(self, name: str) -> WalletRecord:
         path = self._path(name)
@@ -196,4 +205,4 @@ class FileWalletStorage(WalletStorage):
 
     def set_default(self, name: str) -> None:
         self.load(name)
-        self._atomic_write(self._default_path, name + "\n")
+        atomic_write_text(self._default_path, name + "\n", overwrite=True)

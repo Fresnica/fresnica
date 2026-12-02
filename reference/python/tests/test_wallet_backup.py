@@ -39,7 +39,10 @@ def test_encrypted_mnemonic_backup_round_trips_without_exposing_plaintext(tmp_pa
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
     restored_manager = WalletManager(MemoryWalletStorage())
-    restored = restored_manager.restore_backup(path, name="restored")
+    restored = restored_manager.restore_backup(
+        path, name="restored", wallet_password="correct horse battery staple",
+        expected_address=original.address, expected_network="testnet",
+    )
     session = restored_manager.unlock("restored", "correct horse battery staple")
 
     assert restored.name == "restored"
@@ -169,12 +172,13 @@ def test_restore_signing_backup_revalidates_current_app_passcode(tmp_path):
         "existing", Keypair.random().secret, shared_passcode, network="mainnet"
     )
     restored = target.restore_backup(
-        matching_path, name="restored", wallet_password=shared_passcode
+        matching_path, name="restored", wallet_password=shared_passcode,
+        expected_address=original.address, expected_network="testnet",
     )
     assert restored.address == original.address
 
     foreign = WalletManager(MemoryWalletStorage())
-    foreign.import_secret(
+    foreign_record = foreign.import_secret(
         "foreign", Keypair.random().secret, "foreign-fresnica-passcode", network="testnet"
     )
     foreign_path = tmp_path / "foreign.json"
@@ -184,5 +188,35 @@ def test_restore_signing_backup_revalidates_current_app_passcode(tmp_path):
         InvalidPasswordError, match="Backup does not use the current Fresnica passcode"
     ):
         target.restore_backup(
-            foreign_path, name="rejected", wallet_password=shared_passcode
+            foreign_path, name="rejected", wallet_password=shared_passcode,
+            expected_address=foreign_record.address, expected_network="testnet",
         )
+
+
+def test_unconfirmed_backup_network_cannot_activate_a_signing_wallet(tmp_path):
+    source = WalletManager(MemoryWalletStorage())
+    record = source.import_secret("source", Keypair.random().secret, "passcode", network="testnet")
+    path = source.backup(record.name, tmp_path / "wallet.json")
+    backup = json.loads(path.read_text())
+    backup["wallet"]["network"] = "mainnet"
+    path.write_text(json.dumps(backup))
+    target = WalletManager(MemoryWalletStorage())
+
+    with pytest.raises(WalletError, match="does not match the confirmed wallet identity"):
+        target.restore_backup(
+            path, wallet_password="passcode",
+            expected_address=record.address, expected_network="testnet",
+        )
+    assert target.list_wallets() == []
+
+
+def test_backup_uses_an_exclusively_created_file(tmp_path):
+    source = WalletManager(MemoryWalletStorage())
+    source.add_watch("observer", Keypair.random().public_key)
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("keep")
+    old_temp_path = tmp_path / "backup.json.tmp"
+    old_temp_path.symlink_to(unrelated)
+
+    source.backup("observer", tmp_path / "backup.json")
+    assert unrelated.read_text() == "keep"

@@ -14,17 +14,17 @@ from fresnica.wallet import Wallet
 
 class Response:
     def __init__(self, body="{}", *, json_body=None, status_code=200):
-        self.content = body.encode("utf-8")
-        self._json = json_body
+        self.content = (json.dumps(json_body) if json_body is not None else body).encode("utf-8")
         self.status_code = status_code
 
     def raise_for_status(self):
         return None
 
-    def json(self):
-        if self._json is not None:
-            return self._json
-        return json.loads(self.content)
+    def iter_content(self, chunk_size):
+        yield self.content
+
+    def close(self):
+        pass
 
 
 class Session:
@@ -32,7 +32,7 @@ class Session:
         self.responses = list(responses)
         self.urls = []
 
-    def get(self, url, timeout, allow_redirects=True):
+    def get(self, url, timeout, allow_redirects=True, **kwargs):
         assert allow_redirects is False
         self.urls.append((url, timeout))
         return self.responses.pop(0)
@@ -159,7 +159,7 @@ class Sep24Session:
         self.network_passphrase = network_passphrase
         self.calls = []
 
-    def get(self, url, params=None, timeout=None, allow_redirects=True):
+    def get(self, url, params=None, timeout=None, allow_redirects=True, **kwargs):
         assert allow_redirects is False
         self.calls.append(("GET", url, params))
         return Response(json_body={"transaction": self.challenge_xdr})
@@ -172,6 +172,7 @@ class Sep24Session:
         headers=None,
         timeout=None,
         allow_redirects=True,
+        **kwargs,
     ):
         assert allow_redirects is False
         self.calls.append(("POST", url, data, json, headers))
@@ -300,6 +301,7 @@ class Sep6Session:
         headers=None,
         timeout=None,
         allow_redirects=True,
+        **kwargs,
     ):
         assert allow_redirects is False
         self.calls.append((url, params, headers, timeout))
@@ -371,3 +373,16 @@ def test_sep6_withdraw_preserves_anchor_hash_memo_and_request_fields():
     assert transfer.request["amount"] == "5"
     assert transfer.payload["memo_type"] == "hash"
     assert transfer.payload["memo"] == memo
+
+
+def test_anchor_read_closes_oversized_stream(monkeypatch):
+    from fresnica import public_http
+
+    monkeypatch.setattr(public_http, "PUBLIC_BODY_LIMIT", 4)
+    response = Response(body="12345")
+    closed = []
+    response.close = lambda: closed.append(True)
+    service = AnchorService(session=Session([response]))
+    with pytest.raises(NetworkError, match="too large"):
+        service._stellar_toml("anchor.example")
+    assert closed == [True]

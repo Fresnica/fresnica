@@ -33,6 +33,12 @@ fn hash_hex(hash: &Hash) -> String {
     output
 }
 
+pub(crate) fn stellar_asset_contract_spec() -> Result<Vec<ScSpecEntry>, String> {
+    let xdr = include_bytes!("../spec/stellar-asset-spec-v30.xdr");
+    soroban_spec::read::parse_raw(xdr)
+        .map_err(|error| format!("Unable to read Stellar Asset Contract spec: {error}"))
+}
+
 #[derive(Clone, Debug)]
 pub struct RpcGateway {
     client: StellarRpcClient,
@@ -131,12 +137,7 @@ impl RpcGateway {
         let (observation, wasm_hash) = self.resolve_contract_executable(executable).await?;
         let (entries, metadata) = match wasm_hash {
             Some(hash) => self.contract_wasm_interface(hash).await?,
-            None => (
-                soroban_spec::read::parse_raw(stellar_asset_spec::xdr()).map_err(|error| {
-                    format!("Unable to read Stellar Asset Contract spec: {error}")
-                })?,
-                Vec::new(),
-            ),
+            None => (stellar_asset_contract_spec()?, Vec::new()),
         };
         Ok(ContractSpecSnapshot {
             entries,

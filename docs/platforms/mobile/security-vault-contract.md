@@ -348,16 +348,15 @@ Plaintext recovery material remains inside Core.
 Because Fresnica presents one app passcode across ordinary software signers, a global passcode change is a Mobile-coordinated batch:
 
 1. snapshot every affected protected signer;
-2. call Core `reprotect` for **every** signer using old + new passcodes;
+2. re-protect **every** signer using old and new passcodes, and invalidate each old system-auth registration before staging the result;
 3. verify every returned signer identity and stage every new envelope;
 4. if any call fails, write nothing;
 5. in one Realm/database transaction, re-check the snapshots and replace all envelopes;
 6. commit the envelope set atomically;
-7. mark every previous signer system-auth registration stale for the new envelope generation;
-8. derive each new verified `WalletUnlockKey` from the committed envelope + new passcode;
-9. register/replace each wrapped key using the **existing System Auth Protection Domain public key**.
+7. derive each new verified `WalletUnlockKey` from the committed envelope and new passcode;
+8. register each wrapped key using the **existing System Auth Protection Domain public key**.
 
-Steps 1-6 are the atomic protection transition. Failure of one signer MUST NOT leave a silently mixed old/new app-passcode state. Step 7 is application orchestration: an old wrapped key cannot be treated as current merely because an OS record still exists. Step 9 requires no biometric prompt and may be retried after commit; a temporary registration failure leaves that signer system-auth unavailable and falls back to passcode signing rather than rolling envelopes back. If the domain itself was invalidated, Mobile initializes a replacement domain once and then registers all signers.
+The envelope transition is atomic. Serialize rotation with signing and enrollment. React Native `reprotect` invalidates the registration before returning the staged envelope. Direct Native callers must require successful invalidation before committing. A failed rotation keeps the prior envelopes and can require system-auth re-enrollment. Post-commit registration is retryable with passcode signing available in the interim.
 
 ## 11. Reveal / Export
 

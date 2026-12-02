@@ -145,12 +145,14 @@ public final class FresnicaCoreModule: NSObject {
         rejecter reject: @escaping FresnicaPromiseRejectBlock
     ) {
         do {
-            resolve(protectedSignerDictionary(try core.reprotect(
+            let protected = try core.reprotect(
                 envelopeJson: envelopeJson,
                 currentPasscode: currentPasscode,
                 newPasscode: newPasscode,
                 expectedSignerPublicKey: expectedSignerPublicKey
-            )))
+            )
+            try authorization.removeSignerSystemAuth(expectedSignerPublicKey: expectedSignerPublicKey)
+            resolve(protectedSignerDictionary(protected))
         } catch {
             rejectNativeError(error, with: reject)
         }
@@ -327,14 +329,16 @@ public final class FresnicaCoreModule: NSObject {
         }
     }
 
-    @objc(hasSignerSystemAuth:resolver:rejecter:)
+    @objc(hasSignerSystemAuth:expectedSignerPublicKey:resolver:rejecter:)
     public func hasSignerSystemAuth(
-        _ expectedSignerPublicKey: String,
+        _ envelopeJson: String,
+        expectedSignerPublicKey: String,
         resolver resolve: @escaping FresnicaPromiseResolveBlock,
         rejecter reject: @escaping FresnicaPromiseRejectBlock
     ) {
         do {
             resolve(NSNumber(value: try authorization.isSignerSystemAuthEnrolled(
+                envelopeJson: envelopeJson,
                 expectedSignerPublicKey: expectedSignerPublicKey
             )))
         } catch {
@@ -443,6 +447,35 @@ public final class FresnicaCoreModule: NSObject {
                 expectedSignerPublicKey: expectedSignerPublicKey,
                 authorizationEntryXdr: entry,
                 networkPassphrase: networkPassphrase
+            )
+            resolve(signed.base64EncodedString())
+        } catch {
+            rejectNativeError(error, with: reject)
+        }
+    }
+
+    @objc(signSorobanAuthorizationXdrWithSystemAuth:expectedSignerPublicKey:authorizationEntryXdrBase64:networkPassphrase:reason:resolver:rejecter:)
+    public func signSorobanAuthorizationXdrWithSystemAuth(
+        _ envelopeJson: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdrBase64: String,
+        networkPassphrase: String,
+        reason: String,
+        resolver resolve: @escaping FresnicaPromiseResolveBlock,
+        rejecter reject: @escaping FresnicaPromiseRejectBlock
+    ) {
+        guard requireNonBlank(networkPassphrase, field: "networkPassphrase", reject: reject) else { return }
+        guard requireNonBlank(reason, field: "reason", reject: reject) else { return }
+        guard let entry = decodeBase64(
+            authorizationEntryXdrBase64, field: "authorizationEntryXdrBase64", reject: reject
+        ) else { return }
+        do {
+            let signed = try authorization.signSorobanAuthorizationXdrWithSystemAuth(
+                envelopeJson: envelopeJson,
+                expectedSignerPublicKey: expectedSignerPublicKey,
+                authorizationEntryXdr: entry,
+                networkPassphrase: networkPassphrase,
+                reason: reason
             )
             resolve(signed.base64EncodedString())
         } catch {

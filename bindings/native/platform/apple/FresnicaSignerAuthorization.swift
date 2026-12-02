@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Native-only protected-software signer authorization for Fresnica on Apple platforms.
@@ -55,11 +56,14 @@ public final class FresnicaSignerAuthorization {
         guard unlockKey.count == FresnicaWalletUnlockKeyStore.unlockKeyLength else {
             throw AuthorizationError.invalidUnlockKeyLength
         }
-        try keyStore.enroll(signerId: expectedSignerPublicKey, unlockKey: unlockKey)
+        try keyStore.enroll(
+            signerId: expectedSignerPublicKey, unlockKey: unlockKey,
+            envelopeDigest: envelopeDigest(envelopeJson)
+        )
     }
 
-    public func isSignerSystemAuthEnrolled(expectedSignerPublicKey: String) throws -> Bool {
-        try keyStore.isEnrolled(signerId: expectedSignerPublicKey)
+    public func isSignerSystemAuthEnrolled(envelopeJson: String, expectedSignerPublicKey: String) throws -> Bool {
+        try keyStore.isEnrolled(signerId: expectedSignerPublicKey, envelopeDigest: envelopeDigest(envelopeJson))
     }
 
     public func removeSignerSystemAuth(expectedSignerPublicKey: String) throws {
@@ -75,7 +79,9 @@ public final class FresnicaSignerAuthorization {
         networkPassphrase: String,
         reason: String
     ) throws -> Data {
-        var unlockKey = try keyStore.load(signerId: expectedSignerPublicKey, reason: reason)
+        var unlockKey = try keyStore.load(
+            signerId: expectedSignerPublicKey, envelopeDigest: envelopeDigest(envelopeJson), reason: reason
+        )
         defer { wipe(&unlockKey) }
         guard unlockKey.count == FresnicaWalletUnlockKeyStore.unlockKeyLength else {
             throw AuthorizationError.invalidUnlockKeyLength
@@ -89,13 +95,38 @@ public final class FresnicaSignerAuthorization {
         )
     }
 
+    public func signSorobanAuthorizationXdrWithSystemAuth(
+        envelopeJson: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdr: Data,
+        networkPassphrase: String,
+        reason: String
+    ) throws -> Data {
+        var unlockKey = try keyStore.load(
+            signerId: expectedSignerPublicKey, envelopeDigest: envelopeDigest(envelopeJson), reason: reason
+        )
+        defer { wipe(&unlockKey) }
+        guard unlockKey.count == FresnicaWalletUnlockKeyStore.unlockKeyLength else {
+            throw AuthorizationError.invalidUnlockKeyLength
+        }
+        return try core.signSorobanAuthorizationXdr(
+            envelopeJson: envelopeJson,
+            unlockKey: unlockKey,
+            expectedSignerPublicKey: expectedSignerPublicKey,
+            authorizationEntryXdr: authorizationEntryXdr,
+            networkPassphrase: networkPassphrase
+        )
+    }
+
     public func signMessageWithSystemAuth(
         envelopeJson: String,
         expectedSignerPublicKey: String,
         message: Data,
         reason: String
     ) throws -> Data {
-        var unlockKey = try keyStore.load(signerId: expectedSignerPublicKey, reason: reason)
+        var unlockKey = try keyStore.load(
+            signerId: expectedSignerPublicKey, envelopeDigest: envelopeDigest(envelopeJson), reason: reason
+        )
         defer { wipe(&unlockKey) }
         guard unlockKey.count == FresnicaWalletUnlockKeyStore.unlockKeyLength else {
             throw AuthorizationError.invalidUnlockKeyLength
@@ -145,6 +176,10 @@ public final class FresnicaSignerAuthorization {
             transactionXdr: transactionXdr,
             networkPassphrase: networkPassphrase
         )
+    }
+
+    private func envelopeDigest(_ envelopeJson: String) -> Data {
+        Data(SHA256.hash(data: Data(envelopeJson.utf8)))
     }
 
     private func wipe(_ data: inout Data) {

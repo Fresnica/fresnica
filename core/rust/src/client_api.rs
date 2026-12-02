@@ -1,4 +1,5 @@
 use serde_json::Value;
+use stellar_xdr::{ScAddress, SorobanCredentials};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -251,6 +252,26 @@ impl CoreClientApi {
         )
         .map(|signature| signature.to_vec())
         .map_err(classify_protected_signing_error)
+    }
+
+    pub fn require_classic_soroban_address_v2(
+        &self,
+        authorization_entry_xdr: &[u8],
+    ) -> Result<(), ClientApiError> {
+        let entry = parse_soroban_authorization_entry_xdr(authorization_entry_xdr)
+            .map_err(classify_soroban_authorization_error)?;
+        if matches!(
+            entry.credentials,
+            SorobanCredentials::AddressV2(credentials)
+                if matches!(credentials.address, ScAddress::Account(_))
+        ) {
+            return Ok(());
+        }
+        Err(ClientApiError {
+            code: ClientApiErrorCode::InvalidAuthorization,
+            message: "detached Soroban signing requires Classic G-account AddressV2 credentials"
+                .to_owned(),
+        })
     }
 
     pub fn sign_soroban_authorization_xdr(

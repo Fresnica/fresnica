@@ -51,14 +51,14 @@ class FresnicaSignerAuthorization(
             require(unlockKey.size == WalletUnlockKeyStore.UNLOCK_KEY_BYTES) {
                 "SDK returned an invalid WalletUnlockKey length"
             }
-            keyStore.enrollSigner(expectedSignerPublicKey, unlockKey)
+            keyStore.enrollSigner(expectedSignerPublicKey, envelopeJson, unlockKey)
         } finally {
             unlockKey.fill(0)
         }
     }
 
-    fun isSignerSystemAuthEnrolled(expectedSignerPublicKey: String): Boolean =
-        keyStore.isEnrolled(expectedSignerPublicKey)
+    fun isSignerSystemAuthEnrolled(envelopeJson: String, expectedSignerPublicKey: String): Boolean =
+        keyStore.isEnrolled(expectedSignerPublicKey, envelopeJson)
 
     fun removeSignerSystemAuth(expectedSignerPublicKey: String) {
         keyStore.deleteSigner(expectedSignerPublicKey)
@@ -74,12 +74,35 @@ class FresnicaSignerAuthorization(
         transactionXdr: ByteArray,
         networkPassphrase: String,
     ): SigningSession = SigningSession(
-        storeSession = keyStore.beginUnlock(expectedSignerPublicKey),
-        envelopeJson = envelopeJson,
-        expectedSignerPublicKey = expectedSignerPublicKey,
-        transactionXdr = transactionXdr.copyOf(),
-        networkPassphrase = networkPassphrase,
-    )
+        storeSession = keyStore.beginUnlock(expectedSignerPublicKey, envelopeJson),
+        xdr = transactionXdr.copyOf(),
+    ) { unlockKey, reviewedXdr ->
+        core.signTransactionXdr(
+            envelopeJson,
+            unlockKey,
+            expectedSignerPublicKey,
+            reviewedXdr,
+            networkPassphrase,
+        )
+    }
+
+    fun beginSystemAuthSorobanAuthorizationSign(
+        envelopeJson: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdr: ByteArray,
+        networkPassphrase: String,
+    ): SigningSession = SigningSession(
+        storeSession = keyStore.beginUnlock(expectedSignerPublicKey, envelopeJson),
+        xdr = authorizationEntryXdr.copyOf(),
+    ) { unlockKey, reviewedXdr ->
+        core.signSorobanAuthorizationXdr(
+            envelopeJson,
+            unlockKey,
+            expectedSignerPublicKey,
+            reviewedXdr,
+            networkPassphrase,
+        )
+    }
 
     fun finishSystemAuthSign(session: SigningSession): ByteArray {
         session.consume()
@@ -89,24 +112,18 @@ class FresnicaSignerAuthorization(
                 require(unlockKey.size == WalletUnlockKeyStore.UNLOCK_KEY_BYTES) {
                     "Stored WalletUnlockKey has an invalid length"
                 }
-                return core.signTransactionXdr(
-                    session.envelopeJson,
-                    unlockKey,
-                    session.expectedSignerPublicKey,
-                    session.transactionXdr,
-                    session.networkPassphrase,
-                )
+                return session.sign(unlockKey, session.xdr)
             } finally {
                 unlockKey.fill(0)
             }
         } finally {
-            session.clearTransaction()
+            session.clearXdr()
         }
     }
 
     fun cancelSystemAuthSign(session: SigningSession) {
         session.consume()
-        session.clearTransaction()
+        session.clearXdr()
     }
 
     fun beginSystemAuthMessageSign(
@@ -114,7 +131,7 @@ class FresnicaSignerAuthorization(
         expectedSignerPublicKey: String,
         message: ByteArray,
     ): MessageSigningSession = MessageSigningSession(
-        storeSession = keyStore.beginUnlock(expectedSignerPublicKey),
+        storeSession = keyStore.beginUnlock(expectedSignerPublicKey, envelopeJson),
         envelopeJson = envelopeJson,
         expectedSignerPublicKey = expectedSignerPublicKey,
         message = message.copyOf(),
@@ -207,16 +224,14 @@ class FresnicaSignerAuthorization(
 
     class SigningSession internal constructor(
         internal val storeSession: WalletUnlockKeyStore.UnlockSession,
-        internal val envelopeJson: String,
-        internal val expectedSignerPublicKey: String,
-        transactionXdr: ByteArray,
-        internal val networkPassphrase: String,
+        xdr: ByteArray,
+        internal val sign: (unlockKey: ByteArray, reviewedXdr: ByteArray) -> ByteArray,
     ) {
         private val consumed = AtomicBoolean(false)
-        internal var transactionXdr: ByteArray = transactionXdr
+        internal var xdr: ByteArray = xdr
             private set
         val cipher: Cipher get() = storeSession.cipher
         internal fun consume() { check(consumed.compareAndSet(false, true)) { "Signing session has already been consumed" } }
-        internal fun clearTransaction() { transactionXdr.fill(0); transactionXdr = ByteArray(0) }
+        internal fun clearXdr() { xdr.fill(0); xdr = ByteArray(0) }
     }
 }

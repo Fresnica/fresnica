@@ -60,13 +60,13 @@ mkdir -p \
 cd "$CRATE_DIR"
 export IPHONEOS_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
 
-SDKROOT="$IOS_SDK" cargo build --release --target aarch64-apple-ios
-SDKROOT="$SIMULATOR_SDK" cargo build --release --target aarch64-apple-ios-sim
-SDKROOT="$SIMULATOR_SDK" cargo build --release --target x86_64-apple-ios
+SDKROOT="$IOS_SDK" cargo build --locked --release --target aarch64-apple-ios
+SDKROOT="$SIMULATOR_SDK" cargo build --locked --release --target aarch64-apple-ios-sim
+SDKROOT="$SIMULATOR_SDK" cargo build --locked --release --target x86_64-apple-ios
 SDKROOT="$MACOS_SDK" MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET" \
-  cargo build --release --target aarch64-apple-darwin
+  cargo build --locked --release --target aarch64-apple-darwin
 SDKROOT="$MACOS_SDK" MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET" \
-  cargo build --release --target x86_64-apple-darwin
+  cargo build --locked --release --target x86_64-apple-darwin
 
 cp target/aarch64-apple-ios/release/libfresnica_native_sdk.a \
   "$OUTPUT_DIR/device/libfresnica_native_sdk.a"
@@ -82,8 +82,8 @@ lipo -create \
   -output "$OUTPUT_DIR/macos/libfresnica_native_sdk.a"
 
 # Build a host library only so uniffi-bindgen can read embedded metadata.
-cargo build --release
-cargo run --features bindgen --bin uniffi-bindgen -- \
+cargo build --locked --release
+cargo run --locked --features bindgen --bin uniffi-bindgen -- \
   generate --library target/release/libfresnica_native_sdk.dylib \
   --language swift --out-dir "$OUTPUT_DIR/generated-swift"
 

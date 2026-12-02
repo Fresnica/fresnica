@@ -1,14 +1,13 @@
 """Versioned export/import for encrypted Fresnica wallet records."""
 
 import json
-import os
 from pathlib import Path
 
 from stellar_sdk import Keypair
 
 from .errors import NetworkError, WalletError
 from .network import get_network
-from .storage import WalletRecord
+from .storage import WalletRecord, atomic_write_text
 from .wallet import Wallet
 
 
@@ -34,19 +33,15 @@ def write_wallet_backup(
         "wallet": record.to_dict(),
     }
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
     try:
-        temporary.write_text(
+        atomic_write_text(
+            destination,
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
+            overwrite=overwrite,
         )
-        try:
-            os.chmod(temporary, 0o600)
-        except OSError:
-            pass
-        os.replace(temporary, destination)
+    except FileExistsError as exc:
+        raise WalletError(f"Backup file already exists: {destination}") from exc
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
         raise WalletError(f"Unable to write wallet backup: {destination}") from exc
     return destination
 

@@ -160,7 +160,7 @@ class FresnicaCoreModule(
                 currentPasscode,
                 newPasscode,
                 expectedSignerPublicKey,
-            )
+            ).also { authorization.removeSignerSystemAuth(expectedSignerPublicKey) }
         }.onSuccess { promise.resolve(protectedSignerMap(it)) }
             .onFailure { reject(promise, it) }
     }
@@ -349,8 +349,8 @@ class FresnicaCoreModule(
     }
 
     @ReactMethod
-    fun hasSignerSystemAuth(expectedSignerPublicKey: String, promise: Promise) {
-        runCatching { authorization.isSignerSystemAuthEnrolled(expectedSignerPublicKey) }
+    fun hasSignerSystemAuth(envelopeJson: String, expectedSignerPublicKey: String, promise: Promise) {
+        runCatching { authorization.isSignerSystemAuthEnrolled(envelopeJson, expectedSignerPublicKey) }
             .onSuccess(promise::resolve)
             .onFailure { reject(promise, it) }
     }
@@ -506,6 +506,29 @@ class FresnicaCoreModule(
     }
 
     @ReactMethod
+    fun signSorobanAuthorizationXdrWithSystemAuth(
+        envelopeJson: String,
+        expectedSignerPublicKey: String,
+        authorizationEntryXdrBase64: String,
+        networkPassphrase: String,
+        reason: String,
+        promise: Promise,
+    ) = signXdrWithSystemAuth(
+        authorizationEntryXdrBase64,
+        "authorizationEntryXdrBase64",
+        networkPassphrase,
+        reason,
+        promise,
+    ) { entry ->
+        authorization.beginSystemAuthSorobanAuthorizationSign(
+            envelopeJson,
+            expectedSignerPublicKey,
+            entry,
+            networkPassphrase,
+        )
+    }
+
+    @ReactMethod
     fun signWithSystemAuth(
         envelopeJson: String,
         expectedSignerPublicKey: String,
@@ -513,6 +536,28 @@ class FresnicaCoreModule(
         networkPassphrase: String,
         reason: String,
         promise: Promise,
+    ) = signXdrWithSystemAuth(
+        transactionXdrBase64,
+        "transactionXdrBase64",
+        networkPassphrase,
+        reason,
+        promise,
+    ) { transactionXdr ->
+        authorization.beginSystemAuthSign(
+            envelopeJson,
+            expectedSignerPublicKey,
+            transactionXdr,
+            networkPassphrase,
+        )
+    }
+
+    private fun signXdrWithSystemAuth(
+        xdrBase64: String,
+        field: String,
+        networkPassphrase: String,
+        reason: String,
+        promise: Promise,
+        beginSigning: (ByteArray) -> FresnicaSignerAuthorization.SigningSession,
     ) {
         val activity = currentFragmentActivity()
         if (activity == null) {
@@ -521,26 +566,21 @@ class FresnicaCoreModule(
         }
         if (!requireNonBlank(networkPassphrase, "networkPassphrase", promise)) return
         if (!requireNonBlank(reason, "reason", promise)) return
-        val transactionXdr = decodeBase64(transactionXdrBase64, "transactionXdrBase64", promise) ?: return
+        val xdr = decodeBase64(xdrBase64, field, promise) ?: return
         if (!authenticationInProgress.compareAndSet(false, true)) {
-            transactionXdr.fill(0)
+            xdr.fill(0)
             promise.reject(ERROR_AUTH_IN_PROGRESS, "Another Fresnica biometric operation is already active")
             return
         }
 
         val session = try {
-            authorization.beginSystemAuthSign(
-                envelopeJson,
-                expectedSignerPublicKey,
-                transactionXdr,
-                networkPassphrase,
-            )
+            beginSigning(xdr)
         } catch (error: Throwable) {
             authenticationInProgress.set(false)
             reject(promise, error)
             return
         } finally {
-            transactionXdr.fill(0)
+            xdr.fill(0)
         }
 
         activity.runOnUiThread {
@@ -584,10 +624,16 @@ class FresnicaCoreModule(
                     }
                 },
             )
-            prompt.authenticate(
-                promptInfo(reason),
-                BiometricPrompt.CryptoObject(session.cipher),
-            )
+            try {
+                prompt.authenticate(
+                    promptInfo(reason),
+                    BiometricPrompt.CryptoObject(session.cipher),
+                )
+            } catch (error: Throwable) {
+                runCatching { authorization.cancelSystemAuthSign(session) }
+                authenticationInProgress.set(false)
+                reject(promise, error)
+            }
         }
     }
 

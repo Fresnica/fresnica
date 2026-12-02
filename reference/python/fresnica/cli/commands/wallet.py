@@ -2,6 +2,8 @@
 
 from getpass import getpass
 
+from ...wallet_backup import read_wallet_backup
+
 
 def execute_wallet(runtime, args, renderer, input_fn=input, secret_input=getpass):
     manager = runtime.wallet_manager
@@ -77,13 +79,18 @@ def execute_wallet(runtime, args, renderer, input_fn=input, secret_input=getpass
         return path
 
     if command == "restore":
-        password = None
-        if manager.has_app_passcode():
+        backup = read_wallet_backup(args.path)
+        password = expected_address = expected_network = None
+        if not backup.watch_only:
+            expected_address = input_fn("Enter the expected Stellar account address: ").strip()
+            expected_network = input_fn("Enter the expected network (mainnet or testnet): ").strip().lower()
             password = _existing_app_passcode(secret_input)
         record = manager.restore_backup(
             args.path,
             name=args.name,
             wallet_password=password,
+            expected_address=expected_address,
+            expected_network=expected_network,
         )
         renderer.success(
             f'Restored wallet "{record.name}" [{record.network}]; unlock with the Fresnica passcode'
