@@ -10,7 +10,8 @@ use stellar_xdr::{
     ContractId, Hash, HashIdPreimage, HostFunction, InvokeContractArgs, InvokeHostFunctionOp,
     Limits, OperationBody, PublicKey, ReadXdr, ScAddress, ScSymbol, ScVal,
     SorobanAddressCredentials, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
-    SorobanCredentials, TransactionEnvelope, TransactionExt, Uint256, VecM, WriteXdr,
+    SorobanAuthorizedInvocation, SorobanCredentials, TransactionEnvelope, TransactionExt, Uint256,
+    VecM, WriteXdr,
 };
 
 use crate::ledger_authorization::load_classic_ledger_authorization_plan;
@@ -132,6 +133,23 @@ impl PreparedDetachedTokenTransferAuthorization {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SorobanInvocationReview {
+    pub contract_id: String,
+    pub function_name: String,
+    pub arguments: Vec<ScVal>,
+    pub sub_invocations: Vec<SorobanInvocationReview>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SorobanAuthorizationReview {
+    pub authorizer: String,
+    pub credential_type: String,
+    pub nonce: Option<i64>,
+    pub signature_expiration_ledger: Option<u32>,
+    pub invocation: SorobanInvocationReview,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SorobanReview {
     pub wallet_name: String,
     pub fee_payer: String,
@@ -142,6 +160,7 @@ pub struct SorobanReview {
     pub authorizers: Vec<String>,
     pub credential_types: Vec<String>,
     pub auth_entry_count: usize,
+    pub authorizations: Vec<SorobanAuthorizationReview>,
     pub total_fee_stroops: u32,
     pub resource_fee_stroops: i64,
     pub inclusion_fee_stroops: u32,
@@ -158,6 +177,8 @@ pub struct PreparedSorobanTransaction {
     pub review: SorobanReview,
     reviewed_envelope_xdr: Vec<u8>,
     reviewed_transaction_hash: [u8; 32],
+    requires_authorization_approval: bool,
+    authorization_approved: bool,
     authorized_envelope_xdr: Option<Vec<u8>>,
     authorized_transaction_hash: Option<[u8; 32]>,
     envelope_signing_complete: bool,
@@ -173,6 +194,29 @@ impl PreparedSorobanTransaction {
         hex(&self.signing_transaction_hash())
     }
 
+    pub fn requires_authorization_approval(&self) -> bool {
+        self.requires_authorization_approval
+    }
+
+    /// Record approval of the exact transaction and authorization trees the user reviewed.
+    pub fn approve_authorizations(
+        &mut self,
+        reviewed_transaction_hash: &str,
+        reviewed_authorizations: &[SorobanAuthorizationReview],
+    ) -> Result<(), String> {
+        self.assert_review_binding()?;
+        if reviewed_transaction_hash != hex(&self.reviewed_transaction_hash)
+            || reviewed_authorizations != self.review.authorizations
+        {
+            return Err(
+                "Soroban approval does not match the reviewed transaction and authorizations"
+                    .to_owned(),
+            );
+        }
+        self.authorization_approved = true;
+        Ok(())
+    }
+
     pub fn assert_review_binding(&self) -> Result<(), String> {
         let current_xdr = transaction_xdr_bytes(&self.envelope)?;
         let current_hash = transaction_hash_bytes(&self.envelope, &self.review.network)?;
@@ -184,6 +228,15 @@ impl PreparedSorobanTransaction {
             return Err(
                 "Soroban transaction changed after review; prepare and review it again".to_owned(),
             );
+        }
+        let TransactionEnvelope::Tx(envelope) = &self.envelope else {
+            return Err("Soroban v1 requires a TransactionEnvelope v1".to_owned());
+        };
+        let source = operation_source_string(envelope)?;
+        if review_authorizations(invoke_auth_entries(&self.envelope)?, &source)?
+            != self.review.authorizations
+        {
+            return Err("Soroban authorization tree changed after review".to_owned());
         }
         Ok(())
     }
@@ -547,6 +600,11 @@ pub fn authorize_prepared_soroban_with_system_auth(
     system_auth_providers: &[SystemAuthUnlockProvider],
 ) -> Result<(), String> {
     prepared.assert_review_binding()?;
+    if prepared.requires_authorization_approval && !prepared.authorization_approved {
+        return Err(
+            "Review and approve the complete Soroban authorization trees before signing".to_owned(),
+        );
+    }
     if prepared.authorized_envelope_xdr.is_some() {
         return Err("Soroban authorization has already been applied".to_owned());
     }
@@ -833,9 +891,9 @@ fn assemble_reviewed_transaction(
             "Soroban candidate must not contain preexisting authorization entries".to_owned(),
         );
     }
-    if !matches!(invoke.host_function, HostFunction::InvokeContract(_)) {
+    let HostFunction::InvokeContract(call) = &invoke.host_function else {
         return Err("Soroban v1 supports only invoke-contract host functions".to_owned());
-    }
+    };
 
     let mut auth = Vec::new();
     for encoded in &simulation.results[0].auth {
@@ -863,6 +921,12 @@ fn assemble_reviewed_transaction(
             detached_auth_count += 1;
         }
     }
+    let requires_authorization_approval = auth.iter().any(|entry| {
+        let root = &entry.root_invocation;
+        !root.sub_invocations.is_empty()
+            || !matches!(&root.function, SorobanAuthorizedFunction::ContractFn(authorized) if authorized == call)
+    });
+    let authorizations = review_authorizations(&auth, &operation_source)?;
     invoke.auth = auth
         .try_into()
         .map_err(|_| "Stellar RPC returned too many authorization entries".to_owned())?;
@@ -890,7 +954,6 @@ fn assemble_reviewed_transaction(
     envelope.tx.ext = TransactionExt::V1(transaction_data.clone());
 
     let envelope = TransactionEnvelope::Tx(envelope);
-    let (authorizers, credential_types) = authorization_summary(&envelope, &operation_source)?;
     let reviewed_envelope_xdr = transaction_xdr_bytes(&envelope)?;
     let reviewed_transaction_hash = transaction_hash_bytes(&envelope, network)?;
     let review = SorobanReview {
@@ -900,9 +963,16 @@ fn assemble_reviewed_transaction(
         contract_id: request.contract_id.clone(),
         function_name: request.function_name.clone(),
         argument_count: request.args.len(),
-        authorizers,
-        credential_types,
-        auth_entry_count: invoke_auth_entries(&envelope)?.len(),
+        authorizers: authorizations
+            .iter()
+            .map(|entry| entry.authorizer.clone())
+            .collect(),
+        credential_types: authorizations
+            .iter()
+            .map(|entry| entry.credential_type.clone())
+            .collect(),
+        auth_entry_count: authorizations.len(),
+        authorizations,
         total_fee_stroops: u32::try_from(total_fee).expect("total fee was range checked"),
         resource_fee_stroops: transaction_data.resource_fee,
         inclusion_fee_stroops,
@@ -919,6 +989,8 @@ fn assemble_reviewed_transaction(
         review,
         reviewed_envelope_xdr,
         reviewed_transaction_hash,
+        requires_authorization_approval,
+        authorization_approved: false,
         authorized_envelope_xdr: None,
         authorized_transaction_hash: None,
         envelope_signing_complete: false,
@@ -936,33 +1008,58 @@ fn parse_authorization_entry_xdr(encoded: &[u8]) -> Result<SorobanAuthorizationE
         .map_err(|error| format!("Signed Soroban authorization is invalid: {error}"))
 }
 
-fn authorization_summary(
-    envelope: &TransactionEnvelope,
+fn review_authorizations(
+    entries: &[SorobanAuthorizationEntry],
     operation_source: &str,
-) -> Result<(Vec<String>, Vec<String>), String> {
-    let mut authorizers = Vec::new();
-    let mut credential_types = Vec::new();
-    for entry in invoke_auth_entries(envelope)? {
-        match &entry.credentials {
-            SorobanCredentials::SourceAccount => {
-                authorizers.push(operation_source.to_owned());
-                credential_types.push("source-account".to_owned());
-            }
-            SorobanCredentials::Address(credentials) => {
-                authorizers.push(sc_address_string(&credentials.address)?);
-                credential_types.push("address".to_owned());
-            }
-            SorobanCredentials::AddressV2(credentials) => {
-                authorizers.push(sc_address_string(&credentials.address)?);
-                credential_types.push("address-v2".to_owned());
-            }
-            SorobanCredentials::AddressWithDelegates(credentials) => {
-                authorizers.push(sc_address_string(&credentials.address_credentials.address)?);
-                credential_types.push("address-with-delegates".to_owned());
-            }
-        }
-    }
-    Ok((authorizers, credential_types))
+) -> Result<Vec<SorobanAuthorizationReview>, String> {
+    entries
+        .iter()
+        .map(|entry| {
+            let (credential_type, credentials) = match &entry.credentials {
+                SorobanCredentials::SourceAccount => ("source-account", None),
+                SorobanCredentials::Address(credentials) => ("address", Some(credentials)),
+                SorobanCredentials::AddressV2(credentials) => ("address-v2", Some(credentials)),
+                SorobanCredentials::AddressWithDelegates(_) => {
+                    return Err(
+                        "Delegated Soroban authorization requires a concrete provider".to_owned(),
+                    );
+                }
+            };
+            let authorizer = match credentials {
+                Some(credentials) => sc_address_string(&credentials.address)?,
+                None => operation_source.to_owned(),
+            };
+            Ok(SorobanAuthorizationReview {
+                authorizer,
+                credential_type: credential_type.to_owned(),
+                nonce: credentials.map(|credentials| credentials.nonce),
+                signature_expiration_ledger: credentials
+                    .map(|credentials| credentials.signature_expiration_ledger),
+                invocation: review_invocation(&entry.root_invocation)?,
+            })
+        })
+        .collect()
+}
+
+fn review_invocation(
+    invocation: &SorobanAuthorizedInvocation,
+) -> Result<SorobanInvocationReview, String> {
+    let SorobanAuthorizedFunction::ContractFn(call) = &invocation.function else {
+        return Err("Unsupported Soroban authorization invocation for review".to_owned());
+    };
+    Ok(SorobanInvocationReview {
+        contract_id: sc_address_string(&call.contract_address)?,
+        function_name: call
+            .function_name
+            .to_utf8_string()
+            .map_err(|_| "Soroban authorization has an invalid function name".to_owned())?,
+        arguments: call.args.to_vec(),
+        sub_invocations: invocation
+            .sub_invocations
+            .iter()
+            .map(review_invocation)
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 fn direct_classic_authorizer(credentials: &SorobanAddressCredentials) -> Result<String, String> {
@@ -1239,9 +1336,8 @@ mod tests {
     };
     use stellar_rpc_client::SimulateHostFunctionResultRaw;
     use stellar_xdr::{
-        Int128Parts, LedgerFootprint, PublicKey, SequenceNumber, SorobanAuthorizedFunction,
-        SorobanAuthorizedInvocation, SorobanResources, SorobanTransactionData,
-        SorobanTransactionDataExt, WriteXdr,
+        Int128Parts, LedgerFootprint, PublicKey, SequenceNumber, SorobanResources,
+        SorobanTransactionData, SorobanTransactionDataExt, WriteXdr,
     };
 
     const ACCOUNT: &str = "GDLVVGABQKYQVN6VJP7NHSLEA45A5YLS6PNKMIZFV4BBU2HXA5IRVHUR";
@@ -1404,9 +1500,74 @@ mod tests {
         assert_eq!(prepared.review.inclusion_fee_stroops, 100);
         assert_eq!(prepared.review.authorizers, vec![ACCOUNT]);
         assert_eq!(prepared.review.credential_types, vec!["source-account"]);
+        assert!(!prepared.requires_authorization_approval());
         assert_eq!(prepared.review.authorization_expiration_ledger, None);
         assert_eq!(prepared.review.simulation_ledger, 123_456);
         prepared.assert_review_binding().unwrap();
+    }
+
+    #[test]
+    fn additional_authorization_calls_require_approval_of_the_exact_tree_and_transaction() {
+        let contract = format!("{}", StrkeyContract([0; 32]));
+        let request = SorobanInvokeRequest::new(&contract, "transfer", vec![]);
+        let mut auth = source_auth();
+        let child = SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: ScAddress::Contract(ContractId(Hash([1; 32]))),
+                function_name: ScSymbol::try_from(b"record_status".to_vec()).unwrap(),
+                args: VecM::try_from(vec![ScVal::U32(7)]).unwrap(),
+            }),
+            sub_invocations: VecM::default(),
+        };
+        auth.root_invocation.sub_invocations = VecM::try_from(vec![child]).unwrap();
+        let mut prepared = assemble_reviewed_transaction(
+            "main".to_owned(),
+            TESTNET,
+            &request,
+            candidate(&request),
+            simulation(auth),
+        )
+        .unwrap();
+
+        let review = prepared.review.clone();
+        let invocation = &review.authorizations[0].invocation;
+        assert_eq!(invocation.contract_id, contract);
+        assert_eq!(invocation.function_name, "transfer");
+        assert_eq!(
+            invocation.sub_invocations[0].contract_id,
+            format!("{}", StrkeyContract([1; 32]))
+        );
+        assert_eq!(invocation.sub_invocations[0].function_name, "record_status");
+        assert_eq!(invocation.sub_invocations[0].arguments, vec![ScVal::U32(7)]);
+        assert!(prepared.requires_authorization_approval());
+
+        let root = std::env::temp_dir().join(format!(
+            "fresnica-soroban-additional-authorization-{}",
+            std::process::id()
+        ));
+        let storage = WalletStorage::new(&root).unwrap();
+        let error = authorize_prepared_soroban(&storage, &mut prepared, PASSCODE).unwrap_err();
+        assert!(error.contains("approve the complete Soroban authorization trees"));
+
+        let mut incomplete = review.authorizations.clone();
+        incomplete[0].invocation.sub_invocations.clear();
+        assert!(prepared
+            .approve_authorizations(&review.transaction_hash, &incomplete)
+            .is_err());
+        assert!(prepared
+            .approve_authorizations("wrong hash", &review.authorizations)
+            .is_err());
+
+        prepared.review.authorizations = incomplete.clone();
+        assert!(prepared
+            .approve_authorizations(&review.transaction_hash, &incomplete)
+            .is_err());
+        prepared.review.authorizations = review.authorizations.clone();
+        prepared
+            .approve_authorizations(&review.transaction_hash, &review.authorizations)
+            .unwrap();
+        authorize_prepared_soroban(&storage, &mut prepared, PASSCODE).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

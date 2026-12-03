@@ -325,6 +325,36 @@ impl FresnicaSdk {
             .map_err(SdkError::from)
     }
 
+    /// Sign a detached Classic AddressV2 authorization with a native unlock key.
+    pub fn sign_soroban_address_v2(
+        &self,
+        envelope_json: String,
+        unlock_key: Vec<u8>,
+        expected_signer_public_key: String,
+        authorization_entry_xdr: Vec<u8>,
+        network_passphrase: String,
+    ) -> Result<Vec<u8>, SdkError> {
+        let unlock_key = sdk_unlock_key(unlock_key)?;
+        if network_passphrase.trim().is_empty() {
+            return Err(SdkError::new(
+                SdkErrorCode::InvalidInput,
+                "network_passphrase must not be blank",
+            ));
+        }
+        let core = self.core();
+        core.require_classic_soroban_address_v2(&authorization_entry_xdr)
+            .map_err(SdkError::from)?;
+        let envelope = parse_envelope(&envelope_json)?;
+        core.sign_soroban_authorization_xdr(
+            &envelope,
+            &unlock_key,
+            &expected_signer_public_key,
+            &authorization_entry_xdr,
+            &network_passphrase,
+        )
+        .map_err(SdkError::from)
+    }
+
     /// Sign a Soroban authorization entry with a fresh application passcode
     /// without exposing `WalletUnlockKey` material outside Rust.
     pub fn sign_soroban_authorization_xdr_with_passcode(
@@ -335,9 +365,51 @@ impl FresnicaSdk {
         authorization_entry_xdr: Vec<u8>,
         network_passphrase: String,
     ) -> Result<Vec<u8>, SdkError> {
-        let envelope = parse_envelope(&envelope_json)?;
+        self.sign_soroban_with_passcode(
+            envelope_json,
+            passcode,
+            expected_signer_public_key,
+            authorization_entry_xdr,
+            network_passphrase,
+            false,
+        )
+    }
+
+    /// Sign an external detached authorization bound to a Classic credential account.
+    pub fn sign_soroban_address_v2_with_passcode(
+        &self,
+        envelope_json: String,
+        passcode: String,
+        expected_signer_public_key: String,
+        authorization_entry_xdr: Vec<u8>,
+        network_passphrase: String,
+    ) -> Result<Vec<u8>, SdkError> {
+        self.sign_soroban_with_passcode(
+            envelope_json,
+            passcode,
+            expected_signer_public_key,
+            authorization_entry_xdr,
+            network_passphrase,
+            true,
+        )
+    }
+
+    fn sign_soroban_with_passcode(
+        &self,
+        envelope_json: String,
+        passcode: String,
+        expected_signer_public_key: String,
+        authorization_entry_xdr: Vec<u8>,
+        network_passphrase: String,
+        require_address_v2: bool,
+    ) -> Result<Vec<u8>, SdkError> {
         let passcode = Zeroizing::new(passcode);
         let core = self.core();
+        if require_address_v2 {
+            core.require_classic_soroban_address_v2(&authorization_entry_xdr)
+                .map_err(SdkError::from)?;
+        }
+        let envelope = parse_envelope(&envelope_json)?;
         let unlock_key = core
             .derive_unlock_key(&envelope, passcode.as_str(), &expected_signer_public_key)
             .map_err(SdkError::from)?;

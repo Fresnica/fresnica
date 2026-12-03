@@ -149,19 +149,18 @@ Global passcode rotation is Mobile-coordinated and atomic at the persistence bou
 
 ```text
 1. Snapshot every protected software signer.
-2. Core.reprotect(old envelope, old passcode, new passcode, signer) for EVERY signer.
+2. Reprotect every signer and invalidate its old system-auth record before staging the result.
 3. If any reprotect fails: write nothing.
 4. Stage all returned envelopes and identities.
 5. In one Realm/database transaction, re-check snapshots and replace all envelopes.
 6. Commit.
-7. Mark every pre-rotation signer registration stale/unavailable for the new envelope set.
-8. For each committed new envelope, derive the new verified WalletUnlockKey with the new passcode.
-9. Wrap/register it with the EXISTING device System Auth Domain public key.
+7. For each committed new envelope, derive the new verified WalletUnlockKey with the new passcode.
+8. Wrap/register it with the EXISTING device System Auth Domain public key.
 ```
 
 Steps 1-6 are the atomic security boundary. No wallet may be left silently split between old and new app passcodes.
 
-Step 7 is a Mobile orchestration invariant: an old wrapped key must not be presented as usable after its envelope changed, even if OS cleanup of the old record still needs retry. Step 9 does not require another biometric prompt because the protection-domain public key performs wrapping. Registration failure after the database commit is retryable; the affected signer remains system-auth unavailable and falls back to passcode signing, but the persisted envelopes must not roll back to the old passcode.
+Serialize rotation with signing and enrollment. The React Native `reprotect` method removes the old registration before returning each replacement envelope. Direct Native callers using Core `reprotect` must remove the old registration before committing the replacement. A failed rotation keeps the old envelopes and may require passcode re-enrollment. After a successful commit, register the exact stored envelope with the new passcode. Use the same serialized envelope for status checks and signing. Older registrations without an envelope binding require re-enrollment.
 
 If the system-auth domain itself was invalidated or deleted, Mobile may ask the user to initialize a new domain once, then register all signers into it after passcode verification.
 
@@ -223,7 +222,7 @@ registerSignerSystemAuth(
   expected_signer_public_key,
 )
 
-hasSignerSystemAuth(expected_signer_public_key)
+hasSignerSystemAuth(envelope_json, expected_signer_public_key)
 removeSignerSystemAuth(expected_signer_public_key)
 removeSystemAuthDomain()
 
@@ -244,7 +243,7 @@ signWithPasscode(
 ) -> signed_xdr
 ```
 
-Neither signing path returns `WalletUnlockKey` to JavaScript.
+Native SDK and React Native adapter `0.5.0` also expose `signSorobanAuthorizationXdrWithSystemAuth` for a separately reviewed detached entry. It uses the same signer registration and prompts for a fresh biometric operation for that entry. See the [detached authorization contract](protected-soroban-authorization-signing.md) for arguments and passcode fallback. The signing paths keep `WalletUnlockKey` out of JavaScript.
 
 ## Xaman-derived Mobile rule
 

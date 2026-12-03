@@ -519,6 +519,9 @@ class WalletManager:
         name: str | None = None,
         make_default: bool | None = None,
         wallet_password: str | None = None,
+        *,
+        expected_address: str | None = None,
+        expected_network: str | None = None,
     ) -> WalletRecord:
         """Restore an encrypted record while preserving the app-passcode invariant."""
         record = read_wallet_backup(path)
@@ -527,18 +530,26 @@ class WalletManager:
             if not name:
                 raise WalletError("Restored wallet name cannot be empty")
             record = replace(record, name=name)
-        if not record.watch_only and self.has_app_passcode():
+        if not record.watch_only:
+            if not expected_address or not expected_network:
+                raise WalletError("Confirm the expected account address and network to restore a signing wallet")
+            if record.address != expected_address or record.network != expected_network:
+                raise WalletError("Backup account or network does not match the confirmed wallet identity")
             if not wallet_password:
                 raise InvalidPasswordError(
                     "Fresnica passcode is required to restore a signing wallet"
                 )
-            self.validate_app_passcode(wallet_password)
+            has_app_passcode = self.has_app_passcode()
+            if has_app_passcode:
+                self.validate_app_passcode(wallet_password)
             try:
                 self._derive_record_unlock_key(record, wallet_password)
             except InvalidPasswordError as exc:
-                raise InvalidPasswordError(
-                    "Backup does not use the current Fresnica passcode"
-                ) from exc
+                if has_app_passcode:
+                    raise InvalidPasswordError(
+                        "Backup does not use the current Fresnica passcode"
+                    ) from exc
+                raise
         self.storage.save(record)
         self._maybe_default(record.name, make_default)
         return record

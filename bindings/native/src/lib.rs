@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
 
-pub const NATIVE_BINDING_API_VERSION: u64 = 4;
+pub const NATIVE_BINDING_API_VERSION: u64 = 5;
 
 #[derive(uniffi::Object)]
 pub struct FresnicaSdkApi;
@@ -223,7 +223,27 @@ impl FresnicaSdkApi {
             .map_err(NativeSdkError::from)
     }
 
-    /// Sign a complete Soroban authorization entry with a fresh app passcode.
+    /// Sign a complete Classic AddressV2 authorization entry with a native unlock key.
+    pub fn sign_soroban_authorization_xdr(
+        &self,
+        envelope_json: String,
+        unlock_key: Vec<u8>,
+        expected_signer_public_key: String,
+        authorization_entry_xdr: Vec<u8>,
+        network_passphrase: String,
+    ) -> Result<Vec<u8>, NativeSdkError> {
+        self.sdk()
+            .sign_soroban_address_v2(
+                envelope_json,
+                unlock_key,
+                expected_signer_public_key,
+                authorization_entry_xdr,
+                network_passphrase,
+            )
+            .map_err(NativeSdkError::from)
+    }
+
+    /// Sign a complete Classic AddressV2 authorization entry with a fresh app passcode.
     /// Returns signed entry XDR; the unlock key remains inside Rust.
     pub fn sign_soroban_authorization_xdr_with_passcode(
         &self,
@@ -240,7 +260,7 @@ impl FresnicaSdkApi {
             ));
         }
         self.sdk()
-            .sign_soroban_authorization_xdr_with_passcode(
+            .sign_soroban_address_v2_with_passcode(
                 envelope_json,
                 app_passcode,
                 expected_signer_public_key,

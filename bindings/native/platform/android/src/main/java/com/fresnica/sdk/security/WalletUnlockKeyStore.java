@@ -131,14 +131,14 @@ public final class WalletUnlockKeyStore {
     }
 
     /** Wraps/replaces one signer unlock key without requiring biometric authentication. */
-    public void enrollSigner(String signerId, byte[] unlockKey)
+    public void enrollSigner(String signerId, String envelopeJson, byte[] unlockKey)
             throws GeneralSecurityException, IOException {
         if (unlockKey == null || unlockKey.length != UNLOCK_KEY_BYTES) {
             throw new GeneralSecurityException("WalletUnlockKey must be exactly 32 bytes");
         }
         String alias = requireActiveAlias();
         byte[] ciphertext = encryptWithPublicKey(alias, unlockKey);
-        StoredRecord record = new StoredRecord(alias, ciphertext);
+        StoredRecord record = new StoredRecord(alias, envelopeDigest(envelopeJson), ciphertext);
         if (!preferences.edit().putString(recordKey(signerId), record.encode()).commit()) {
             Arrays.fill(ciphertext, (byte) 0);
             throw new IOException("Unable to persist wrapped Fresnica WalletUnlockKey");
@@ -147,32 +147,42 @@ public final class WalletUnlockKeyStore {
     }
 
     /** Begins one biometric-gated private-key unwrap for an enrolled signer. */
-    public UnlockSession beginUnlock(String signerId)
+    public UnlockSession beginUnlock(String signerId, String envelopeJson)
             throws GeneralSecurityException, IOException {
         String activeAlias = requireActiveAlias();
         StoredRecord record = requireRecord(signerId);
-        if (!activeAlias.equals(record.alias)) {
-            throw new GeneralSecurityException("Stored WalletUnlockKey belongs to a stale system-auth domain");
+        if (!activeAlias.equals(record.alias) || !record.envelopeDigest.equals(envelopeDigest(envelopeJson))) {
+            throw new GeneralSecurityException("Stored WalletUnlockKey belongs to a stale system-auth domain or protected envelope");
         }
-        return new UnlockSession(signerId, decryptCipher(activeAlias), record.ciphertext);
+        return new UnlockSession(signerId, decryptCipher(activeAlias), record);
     }
 
     /** Returns the 32-byte key after the authenticated private-key operation succeeds. */
-    public byte[] finishUnlock(UnlockSession session) throws GeneralSecurityException {
-        byte[] clear = session.cipher.doFinal(session.ciphertext);
-        if (clear.length != UNLOCK_KEY_BYTES) {
-            Arrays.fill(clear, (byte) 0);
-            throw new GeneralSecurityException("Stored WalletUnlockKey has an invalid length");
+    public byte[] finishUnlock(UnlockSession session) throws GeneralSecurityException, IOException {
+        byte[] clear = session.cipher.doFinal(session.record.ciphertext);
+        boolean accepted = false;
+        try {
+            if (!requireActiveAlias().equals(session.record.alias) ||
+                    !session.record.encode().equals(preferences.getString(recordKey(session.signerId), null))) {
+                throw new GeneralSecurityException("Fresnica enrollment changed during authentication");
+            }
+            if (clear.length != UNLOCK_KEY_BYTES) {
+                throw new GeneralSecurityException("Stored WalletUnlockKey has an invalid length");
+            }
+            accepted = true;
+            return clear;
+        } finally {
+            if (!accepted) Arrays.fill(clear, (byte) 0);
         }
-        return clear;
     }
 
-    public boolean isEnrolled(String signerId) {
+    public boolean isEnrolled(String signerId, String envelopeJson) {
         try {
             String alias = activeAlias();
             if (alias == null || !keyStore().containsAlias(alias)) return false;
             StoredRecord record = decodeRecord(preferences.getString(recordKey(signerId), null));
-            return record != null && alias.equals(record.alias);
+            return record != null && alias.equals(record.alias) &&
+                    record.envelopeDigest.equals(envelopeDigest(envelopeJson));
         } catch (Exception ignored) {
             return false;
         }
@@ -300,10 +310,18 @@ public final class WalletUnlockKeyStore {
         if (signerId == null || signerId.trim().isEmpty()) {
             throw new GeneralSecurityException("signerId must not be empty");
         }
+        return digest(signerId);
+    }
+
+    private static String envelopeDigest(String envelopeJson) throws GeneralSecurityException {
+        return digest(envelopeJson);
+    }
+
+    private static String digest(String value) throws GeneralSecurityException {
         byte[] hash = MessageDigest.getInstance("SHA-256")
-                .digest(signerId.getBytes(StandardCharsets.UTF_8));
+                .digest(value.getBytes(StandardCharsets.UTF_8));
         StringBuilder text = new StringBuilder(hash.length * 2);
-        for (byte value : hash) text.append(String.format("%02x", value & 0xff));
+        for (byte item : hash) text.append(String.format("%02x", item & 0xff));
         Arrays.fill(hash, (byte) 0);
         return text.toString();
     }
@@ -311,9 +329,9 @@ public final class WalletUnlockKeyStore {
     private static StoredRecord decodeRecord(String encoded) {
         if (encoded == null) return null;
         String[] fields = encoded.split("\\|", -1);
-        if (fields.length != 2 || fields[0].isEmpty()) return null;
+        if (fields.length != 3 || fields[0].isEmpty() || fields[1].length() != 64) return null;
         try {
-            return new StoredRecord(fields[0], Base64.decode(fields[1], Base64.NO_WRAP));
+            return new StoredRecord(fields[0], fields[1], Base64.decode(fields[2], Base64.NO_WRAP));
         } catch (IllegalArgumentException ignored) {
             return null;
         }
@@ -345,12 +363,12 @@ public final class WalletUnlockKeyStore {
     public static final class UnlockSession {
         private final String signerId;
         private final Cipher cipher;
-        private final byte[] ciphertext;
+        private final StoredRecord record;
 
-        private UnlockSession(String signerId, Cipher cipher, byte[] ciphertext) {
+        private UnlockSession(String signerId, Cipher cipher, StoredRecord record) {
             this.signerId = signerId;
             this.cipher = cipher;
-            this.ciphertext = ciphertext;
+            this.record = record;
         }
 
         public Cipher getCipher() { return cipher; }
@@ -361,13 +379,16 @@ public final class WalletUnlockKeyStore {
         private final String alias;
         private final byte[] ciphertext;
 
-        private StoredRecord(String alias, byte[] ciphertext) {
+        private final String envelopeDigest;
+
+        private StoredRecord(String alias, String envelopeDigest, byte[] ciphertext) {
             this.alias = alias;
+            this.envelopeDigest = envelopeDigest;
             this.ciphertext = ciphertext;
         }
 
         private String encode() {
-            return alias + "|" + Base64.encodeToString(ciphertext, Base64.NO_WRAP);
+            return alias + "|" + envelopeDigest + "|" + Base64.encodeToString(ciphertext, Base64.NO_WRAP);
         }
     }
 }

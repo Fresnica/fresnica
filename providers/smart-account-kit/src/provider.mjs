@@ -56,6 +56,9 @@ export function normalizeTransactionResult(result) {
  * Fresnica protected-software signer and never exposes WalletUnlockKey material.
  */
 export class SmartAccountKitProvider {
+  #account = null;
+  #busy = false;
+
   constructor(kit, { nativeTokenContract = STELLAR_TESTNET_SMART_ACCOUNT.nativeTokenContract } = {}) {
     if (!kit || typeof kit.connectWallet !== 'function') {
       throw new TypeError('a SmartAccountKit-compatible instance is required');
@@ -69,27 +72,55 @@ export class SmartAccountKitProvider {
   }
 
   activeAccount() {
-    if (!this.kit.contractId || !this.kit.credentialId) return null;
-    return connectedAccount({
-      contractId: this.kit.contractId,
-      credentialId: this.kit.credentialId,
-    });
+    const account = this.#account;
+    return account?.accountAddress === this.kit.contractId &&
+      account?.credentialId === this.kit.credentialId ? account : null;
+  }
+
+  async #withWalletState(operation) {
+    if (this.#busy) throw new Error('A smart-account operation is already in progress');
+    this.#busy = true;
+    try {
+      return await operation();
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  #verifyConnection(account, accountAddress, credentialId) {
+    if (!account && accountAddress === undefined && credentialId === undefined) return null;
+    if (!account ||
+        (accountAddress !== undefined && account.accountAddress !== accountAddress) ||
+        (credentialId !== undefined && account.credentialId !== credentialId) ||
+        account.accountAddress !== this.kit.contractId ||
+        account.credentialId !== this.kit.credentialId) {
+      throw new Error('Smart-account connection did not match the selected account and credential');
+    }
+    return account;
   }
 
   async restore() {
-    return connectedAccount(await this.kit.connectWallet());
+    return this.#withWalletState(async () => {
+      this.#account = null;
+      this.#account = this.#verifyConnection(connectedAccount(await this.kit.connectWallet()));
+      return this.#account;
+    });
   }
 
   async connect({ accountAddress, credentialId, prompt = false, fresh = false } = {}) {
     if (accountAddress !== undefined) contractAddress(accountAddress, 'accountAddress');
     if (credentialId !== undefined) requireText(credentialId, 'credentialId');
-    const result = await this.kit.connectWallet({
-      ...(accountAddress ? { contractId: accountAddress } : {}),
-      ...(credentialId ? { credentialId } : {}),
-      ...(prompt ? { prompt: true } : {}),
-      ...(fresh ? { fresh: true } : {}),
+    return this.#withWalletState(async () => {
+      this.#account = null;
+      const result = await this.kit.connectWallet({
+        ...(accountAddress ? { contractId: accountAddress } : {}),
+        ...(credentialId ? { credentialId } : {}),
+        ...(prompt ? { prompt: true } : {}),
+        ...(fresh ? { fresh: true } : {}),
+      });
+      this.#account = this.#verifyConnection(connectedAccount(result), accountAddress, credentialId);
+      return this.#account;
     });
-    return connectedAccount(result);
   }
 
   async authenticateAndDiscover() {
@@ -97,22 +128,24 @@ export class SmartAccountKitProvider {
         typeof this.kit.discoverContractsByCredential !== 'function') {
       throw new TypeError('smart-account-kit instance does not support passkey discovery');
     }
-    const authenticated = await this.kit.authenticatePasskey();
-    const credentialId = requireText(authenticated.credentialId, 'credentialId');
-    const discovered = await this.kit.discoverContractsByCredential(credentialId);
-    const contracts = Array.isArray(discovered)
-      ? discovered
-      : Array.isArray(discovered?.contracts)
-        ? discovered.contracts
-        : [];
-    return Object.freeze({
-      credentialId,
-      accounts: Object.freeze(
-        contracts.map((entry) => Object.freeze({
-          accountAddress: contractAddress(entry.contract_id, 'contract_id'),
-          provider: SMART_ACCOUNT_KIT_PROVIDER_ID,
-        })),
-      ),
+    return this.#withWalletState(async () => {
+      const authenticated = await this.kit.authenticatePasskey();
+      const credentialId = requireText(authenticated.credentialId, 'credentialId');
+      const discovered = await this.kit.discoverContractsByCredential(credentialId);
+      const contracts = Array.isArray(discovered)
+        ? discovered
+        : Array.isArray(discovered?.contracts)
+          ? discovered.contracts
+          : [];
+      return Object.freeze({
+        credentialId,
+        accounts: Object.freeze(
+          contracts.map((entry) => Object.freeze({
+            accountAddress: contractAddress(entry.contract_id, 'contract_id'),
+            provider: SMART_ACCOUNT_KIT_PROVIDER_ID,
+          })),
+        ),
+      });
     });
   }
 
@@ -133,12 +166,19 @@ export class SmartAccountKitProvider {
       throw new TypeError('nativeTokenContract is required for autoFund');
     }
 
-    const result = await this.kit.createWallet(appName, userName, {
-      autoSubmit: submit,
-      autoFund,
-      ...(autoFund ? { nativeTokenContract: this.nativeTokenContract } : {}),
-      ...(nickname ? { nickname } : {}),
-      ...(authenticatorSelection ? { authenticatorSelection } : {}),
+    const result = await this.#withWalletState(async () => {
+      if (submit) this.#account = null;
+      const created = await this.kit.createWallet(appName, userName, {
+        autoSubmit: submit,
+        autoFund,
+        ...(autoFund ? { nativeTokenContract: this.nativeTokenContract } : {}),
+        ...(nickname ? { nickname } : {}),
+        ...(authenticatorSelection ? { authenticatorSelection } : {}),
+      });
+      if (submit && created.submitResult?.success) {
+        this.#account = this.#verifyConnection(connectedAccount(created));
+      }
+      return created;
     });
 
     return Object.freeze({
@@ -163,7 +203,10 @@ export class SmartAccountKitProvider {
     }
     // Deliberately no wrapper for kit.sign(): upstream requires re-simulation after
     // WebAuthn signatures. This provider keeps the safe sign -> re-simulate -> submit path.
-    return normalizeTransactionResult(await this.kit.signAndSubmit(assembledTransaction, options));
+    return this.#withWalletState(async () => {
+      if (!this.activeAccount()) throw new Error('Reconnect the selected smart account before signing');
+      return normalizeTransactionResult(await this.kit.signAndSubmit(assembledTransaction, options));
+    });
   }
 
   async transfer({ recipient, amount, forceMethod = 'relayer' }) {
@@ -174,12 +217,18 @@ export class SmartAccountKitProvider {
     if (typeof this.kit.transfer !== 'function') {
       throw new TypeError('smart-account-kit instance does not support transfer');
     }
-    return normalizeTransactionResult(
-      await this.kit.transfer(this.nativeTokenContract, recipient, amount, { forceMethod }),
-    );
+    return this.#withWalletState(async () => {
+      if (!this.activeAccount()) throw new Error('Reconnect the selected smart account before signing');
+      return normalizeTransactionResult(
+        await this.kit.transfer(this.nativeTokenContract, recipient, amount, { forceMethod }),
+      );
+    });
   }
 
   async disconnect() {
-    await this.kit.disconnect();
+    await this.#withWalletState(async () => {
+      this.#account = null;
+      await this.kit.disconnect();
+    });
   }
 }

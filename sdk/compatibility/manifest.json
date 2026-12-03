@@ -15,8 +15,8 @@
     "requiresSdkApiVersion": 5
   },
   "native": {
-    "packageVersion": "0.4.0",
-    "bindingApiVersion": 4,
+    "packageVersion": "0.5.0",
+    "bindingApiVersion": 5,
     "requiresSdkApiVersion": 5
   },
   "wasm": {
@@ -26,14 +26,14 @@
   },
   "adapters": {
     "reactNative": {
-      "sourceVersion": "0.4.0",
-      "requiresNativeBindingApiVersion": 4
+      "sourceVersion": "0.5.0",
+      "requiresNativeBindingApiVersion": 5
     }
   },
   "providers": {
     "smartAccountKit": {
       "packageVersion": "0.1.0",
-      "upstreamVersion": "0.6.2",
+      "upstreamVersion": "0.11.0",
       "fixtureSchema": "fresnica-smart-account-auth-v1",
       "network": "testnet",
       "deploymentDate": "2026-07-09",

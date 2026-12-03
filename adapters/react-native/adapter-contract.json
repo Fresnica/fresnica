@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "framework": "react-native",
-  "adapterSourceVersion": "0.4.0",
-  "fresnicaNativeSdkVersion": "0.4.0",
-  "nativeBindingApiVersion": 4,
+  "adapterSourceVersion": "0.5.0",
+  "fresnicaNativeSdkVersion": "0.5.0",
+  "nativeBindingApiVersion": 5,
   "jsModuleName": "FresnicaCore",
   "androidHostDependencies": [
     "com.facebook.react:react-android:<frameworkVersion>",
@@ -16,5 +16,5 @@
     "-ObjC"
   ],
   "protectedSoftwareTransactionSigningContract": "fresnica-protected-software-transaction-signing-v1",
-  "protectedSorobanAuthorizationSigningContract": "fresnica-protected-soroban-authorization-signing-v1"
+  "protectedSorobanAuthorizationSigningContract": "fresnica-protected-soroban-authorization-signing-v2"
 }

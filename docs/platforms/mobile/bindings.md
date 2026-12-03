@@ -46,17 +46,17 @@ The independent Mobile application owns:
 
 ## Version contract
 
-The latest **published** Mobile integration baseline uses these independent compatibility numbers:
+The `native-sdk-v0.5.0` preview uses these independent compatibility numbers:
 
 ```text
-Native package version:       0.4.0
-NATIVE_BINDING_API_VERSION:   4
+Native package version:       0.5.0
+NATIVE_BINDING_API_VERSION:   5
 SDK_API_VERSION:              5
 CLIENT_API_VERSION:           5
-RN adapter source version:    0.4.0
+RN adapter source version:    0.5.0
 ```
 
-Native SDK v0.4.0 is the current published Mobile package; the canonical RN adapter source is v0.4.0. Mobile should pin `native-sdk-v0.4.0` plus the matching adapter manifest rather than consuming moving development source. A package-version update is not automatically an API break; the API constants and published semantic contracts are the compatibility boundary.
+This preview adds biometric approval for detached Soroban authorization. Pin matching SDK and adapter versions and verify their API constants and semantic contracts in the manifests.
 
 ## Native API
 
@@ -80,6 +80,7 @@ The native API exposes wallet/signer lifecycle and signing primitives backed by 
 - `signTransactionXdr`
 - `signMessage`
 - `signMessageWithPasscode`
+- `signSorobanAuthorizationXdr` (Native Binding API 5, native-only)
 - `signSorobanAuthorizationXdrWithPasscode`
 - `reveal`
 - `prepareEd25519Signing`
@@ -87,7 +88,7 @@ The native API exposes wallet/signer lifecycle and signing primitives backed by 
 - `verifyMessageSignature`
 - `applyEd25519Signature`
 
-`deriveUnlockKey`, `validateUnlockKey`, raw routine `signTransactionXdr`, raw `signMessage`, `prepareMessageSigning`, and `verifyMessageSignature` are **native-only** primitives. The React Native adapter must not forward unlock-key material or those low-level message primitives to JavaScript. The high-level passcode bridge calls native `signMessageWithPasscode` directly so the derived unlock key stays inside Rust.
+`deriveUnlockKey`, `validateUnlockKey`, raw routine `signTransactionXdr`, raw `signSorobanAuthorizationXdr`, raw `signMessage`, `prepareMessageSigning`, and `verifyMessageSignature` are **native-only** primitives. The React Native adapter must not forward unlock-key material or these low-level primitives to JavaScript. The high-level passcode bridge calls native `signMessageWithPasscode` directly so the derived unlock key stays inside Rust.
 
 ## React Native surface
 
@@ -112,6 +113,7 @@ The canonical JavaScript module remains `FresnicaCore`. It exposes the reviewed 
 - `signMessageWithSystemAuth`
 - `signMessageWithPasscode`
 - `signSorobanAuthorizationXdrWithPasscode`
+- `signSorobanAuthorizationXdrWithSystemAuth` (Native SDK and adapter `0.5.0`)
 - `signWithSystemAuth`
 - `signWithPasscode`
 
@@ -121,7 +123,7 @@ The transaction `signWithPasscode` / `signWithSystemAuth` methods accept base64-
 
 This behavior is the Normative [`fresnica-protected-software-transaction-signing-v1`](protected-software-signing.md) contract. Mobile must treat that contract ID as part of the adapter compatibility manifest.
 
-Signing support does not make a transaction approved. Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. Detached Soroban authorization entries remain a separate signing domain. Native SDK 0.4.0 / adapter 0.4.0 expose the passcode-only `signSorobanAuthorizationXdrWithPasscode` under the [detached authorization contract](protected-soroban-authorization-signing.md).
+Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. For detached entries, Native SDK and adapter `0.5.0` provide both system-auth and passcode methods under the [detached authorization contract](protected-soroban-authorization-signing.md).
 
 
 The v0.2 security boundary adds two important high-level semantics:

@@ -22,7 +22,10 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
 
 concurrency:
   group: native-sdk-release-${{ github.ref }}
@@ -42,11 +45,14 @@ jobs:
       sdk_api: ${{ steps.contract.outputs.sdk_api }}
       core_api: ${{ steps.contract.outputs.core_api }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Validate release contract
         id: contract
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -67,16 +73,14 @@ jobs:
           done
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
+            test "$GITHUB_REF" = refs/heads/main
+            version="$REQUESTED_VERSION"
           else
             version="$native_version"
           fi
 
           test "$version" = "$native_version"
-          case "$version" in
-            [0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "invalid Native SDK version: $version" >&2; exit 1 ;;
-          esac
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
           marker="releases/native-sdk-v${version}.json"
           marker_exists=false
@@ -162,8 +166,11 @@ jobs:
       ANDROID_NDK_VERSION: "26.1.10909125"
       FRESNICA_ANDROID_API: "26"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Install Android NDK
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -180,11 +187,11 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           bash bindings/native/scripts/build-android.sh
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: "temurin"
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "9.4.1"
       - name: Build and lint Native SDK AAR
@@ -228,13 +235,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Run protected transaction and authorization signing on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
           disable-animations: true
           script: gradle -p bindings/native/tests/android-consumer connectedDebugAndroidTest --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-sdk-android-${{ needs.prepare.outputs.version }}
           path: dist/fresnica-native-sdk-${{ needs.prepare.outputs.version }}.aar
@@ -248,8 +255,11 @@ jobs:
       FRESNICA_IOS_DEPLOYMENT_TARGET: "13.4"
       FRESNICA_MACOS_DEPLOYMENT_TARGET: "12.0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build and validate Apple Native SDK package
         run: bash bindings/native/scripts/validate-apple-local.sh
       - name: Stage Apple Native SDK
@@ -272,7 +282,7 @@ jobs:
           ZIP="$(find dist -type f -name '*-apple.zip' -print -quit)"
           test -s "$ZIP"
           bash bindings/native/scripts/validate-apple-signing.sh "$ZIP"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-sdk-apple-${{ needs.prepare.outputs.version }}
           path: dist/FresnicaSDK-${{ needs.prepare.outputs.version }}-apple.zip
@@ -285,17 +295,18 @@ jobs:
       - android
       - apple
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: native-sdk-android-${{ needs.prepare.outputs.version }}
           path: incoming/android
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: native-sdk-apple-${{ needs.prepare.outputs.version }}
           path: incoming/apple
@@ -343,6 +354,8 @@ jobs:
               > SHA256SUMS
           )
       - name: Publish immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail

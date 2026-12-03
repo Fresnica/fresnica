@@ -3,18 +3,22 @@ import json
 import requests
 from stellar_sdk import Keypair
 
-from fresnica.asset_catalog import ASSET_LIST_CATALOGUE, AssetCatalogService
+from fresnica.asset_catalog import AssetCatalogService
 
 
 class Response:
     def __init__(self, payload):
         self.payload = payload
+        self.status_code = 200
 
     def raise_for_status(self):
         return None
 
-    def json(self):
-        return self.payload
+    def iter_content(self, chunk_size):
+        yield json.dumps(self.payload).encode()
+
+    def close(self):
+        pass
 
 
 class Session:
@@ -23,7 +27,8 @@ class Session:
         self.error = error
         self.calls = []
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, *, stream, allow_redirects, hooks):
+        assert stream and not allow_redirects
         self.calls.append((url, params, timeout))
         if self.error is not None:
             raise self.error
@@ -111,7 +116,8 @@ class MultiSession:
         self.payloads = payloads
         self.calls = []
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, *, stream, allow_redirects, hooks):
+        assert stream and not allow_redirects
         self.calls.append((url, params, timeout))
         return Response(self.payloads[url])
 
@@ -120,16 +126,10 @@ def test_curated_catalog_merges_lobstr_soroswap_and_stellarexpert(tmp_path):
     usdc = Keypair.random().public_key
     aqua = Keypair.random().public_key
     xrp = Keypair.random().public_key
-    lobstr_url = "https://lists.example/lobstr.json"
-    soroswap_url = "https://lists.example/soroswap.json"
-    expert_url = "https://lists.example/stellar-expert.json"
-    descriptors = [
-        {"name": "Lobstr Curated List", "provider": "UltraStellar", "url": lobstr_url},
-        {"name": "Soroswap List", "provider": "SoroswapFinance", "url": soroswap_url},
-        {"name": "StellarExpert Top 50", "provider": "StellarExpert", "url": expert_url},
-    ]
+    lobstr_url = "https://lobstr.co/api/v1/sep/assets/curated.json"
+    soroswap_url = "https://raw.githubusercontent.com/soroswap/token-list/main/tokenList.json"
+    expert_url = "https://api.stellar.expert/explorer/public/asset-list/top50"
     payloads = {
-        ASSET_LIST_CATALOGUE: descriptors,
         lobstr_url: {"assets": [{"code": "USDC", "issuer": usdc, "name": "USD Coin", "domain": "circle.com"}]},
         soroswap_url: {"assets": [{"code": "USDC", "issuer": usdc}, {"code": "AQUA", "issuer": aqua, "domain": "aqua.network"}]},
         expert_url: {"assets": [{"code": "USDC", "issuer": usdc}, {"code": "XRP", "issuer": xrp, "domain": "fchain.io"}]},

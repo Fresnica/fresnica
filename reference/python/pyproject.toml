@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python reference implementation of the Fresnica Stellar wallet runtime"
 requires-python = ">=3.11"
 dependencies = [
-    "stellar-sdk>=15,<16",
+    "stellar-sdk>=17.0.1,<18",
     "cryptography>=44",
     "rich>=13",
     "textual>=8.2,<9",

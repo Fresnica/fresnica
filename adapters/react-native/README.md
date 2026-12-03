@@ -33,11 +33,13 @@ The canonical adapter exposes the established high-level surface:
 - `initializeSystemAuth`
 - `registerSignerSystemAuth`
 - `verifyProtectedSignerPassphrase`
-- `hasSignerSystemAuth`
+- `hasSignerSystemAuth(envelopeJson, expectedSignerPublicKey)`
 - `removeSignerSystemAuth`
 - `removeSystemAuthDomain`
 - `signMessageWithSystemAuth`
 - `signMessageWithPasscode`
+- `signSorobanAuthorizationXdrWithSystemAuth`
+- `signSorobanAuthorizationXdrWithPasscode`
 - `signWithSystemAuth`
 - `signWithPasscode`
 
@@ -50,6 +52,8 @@ It intentionally does **not** expose `deriveUnlockKey`, `validateUnlockKey`, or 
 `deriveMnemonicSigner` derives another explicit HD index from an already protected mnemonic-backed source without returning the mnemonic to JavaScript.
 
 `signMessageWithSystemAuth` and `signMessageWithPasscode` implement the Mobile dApp message-signing path over the Native SDK's SEP-53 domain. JavaScript supplies a `String`; the adapter signs its exact UTF-8 bytes and returns the 64-byte Ed25519 signature as Base64. SEP-43 transport code may encode that signature for its own wire format, but must not reinterpret or normalize the message. Challenge origin, account, network, nonce and expiry remain dApp/session semantics and must be part of the reviewed challenge or independently validated session context; SEP-53 itself does not add those fields.
+
+`signSorobanAuthorizationXdrWithSystemAuth` prompts for biometric approval of one reviewed detached Soroban entry using the existing signer registration. `signSorobanAuthorizationXdrWithPasscode` provides the wallet passphrase path. Both return the signed entry XDR in Base64. See the [detached signing contract](../../docs/platforms/mobile/protected-soroban-authorization-signing.md).
 
 ## One-time Android adapter build
 

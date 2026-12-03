@@ -41,27 +41,26 @@ function encodeBase64Url(value) {
 }
 
 function addressCredentials(credentials) {
-  switch (credentials.switch().name) {
+  switch (credentials.type) {
     case 'sorobanCredentialsAddress':
-      return credentials.address();
+      return credentials.address;
     case 'sorobanCredentialsAddressV2':
-      return credentials.addressV2();
+      return credentials.addressV2;
     case 'sorobanCredentialsAddressWithDelegates':
       throw new Error('ADDRESS_WITH_DELEGATES fixture validation is not implemented');
     default:
-      throw new Error(`unsupported auth credential type: ${credentials.switch().name}`);
+      throw new Error(`unsupported auth credential type: ${credentials.type}`);
   }
 }
 
 function mapBySymbol(value, field) {
-  if (value.switch().name !== 'scvMap') {
+  if (value.type !== 'scvMap') {
     throw new Error(`${field} is not an ScMap`);
   }
   const result = new Map();
-  for (const entry of value.map() ?? []) {
-    const key = entry.key();
-    if (key.switch().name === 'scvSymbol') {
-      result.set(key.sym().toString(), entry.val());
+  for (const { key, val } of value.map ?? []) {
+    if (key.type === 'scvSymbol') {
+      result.set(key.value, val);
     }
   }
   return result;
@@ -70,14 +69,14 @@ function mapBySymbol(value, field) {
 function readContextRuleIds(signature) {
   const payload = mapBySymbol(signature, 'AuthPayload');
   const value = payload.get('context_rule_ids');
-  if (!value || value.switch().name !== 'scvVec') {
+  if (value?.type !== 'scvVec') {
     throw new Error('AuthPayload.context_rule_ids is missing or not a vector');
   }
-  const ids = (value.vec() ?? []).map((item) => {
-    if (item.switch().name !== 'scvU32') {
+  const ids = (value.vec ?? []).map((item) => {
+    if (item.type !== 'scvU32') {
       throw new Error('AuthPayload.context_rule_ids contains a non-u32 value');
     }
-    return item.u32();
+    return item.u32;
   });
   if (ids.length === 0) {
     throw new Error('AuthPayload.context_rule_ids must not be empty');
@@ -88,38 +87,38 @@ function readContextRuleIds(signature) {
 function readSignerEntries(signature) {
   const payload = mapBySymbol(signature, 'AuthPayload');
   const value = payload.get('signers');
-  if (!value || value.switch().name !== 'scvMap') {
+  if (value?.type !== 'scvMap') {
     throw new Error('AuthPayload.signers is missing or not a map');
   }
-  return value.map() ?? [];
+  return value.map ?? [];
 }
 
 function parseExternalSigner(value) {
-  if (value.switch().name !== 'scvVec') return null;
-  const items = value.vec() ?? [];
-  if (items.length < 3 || items[0].switch().name !== 'scvSymbol') return null;
-  if (items[0].sym().toString() !== 'External') return null;
-  if (items[1].switch().name !== 'scvAddress' || items[2].switch().name !== 'scvBytes') {
+  if (value.type !== 'scvVec') return null;
+  const items = value.vec ?? [];
+  if (items.length < 3 || items[0].type !== 'scvSymbol') return null;
+  if (items[0].value !== 'External') return null;
+  if (items[1].type !== 'scvAddress' || items[2].type !== 'scvBytes') {
     throw new Error('External signer has invalid verifier/key data');
   }
   return {
-    verifier: Address.fromScAddress(items[1].address()).toString(),
-    keyData: Buffer.from(items[2].bytes()),
+    verifier: Address.fromScAddress(items[1].address).toString(),
+    keyData: Buffer.from(items[2].bytes.value),
   };
 }
 
 function parseWebAuthnSignature(value) {
-  if (value.switch().name !== 'scvBytes') {
+  if (value.type !== 'scvBytes') {
     throw new Error('AuthPayload signer signature is not bytes');
   }
-  const encoded = xdr.ScVal.fromXDR(Buffer.from(value.bytes()));
+  const encoded = xdr.ScVal.fromXdr(value.bytes.value);
   const fields = mapBySymbol(encoded, 'WebAuthnSigData');
   const readBytes = (name) => {
     const item = fields.get(name);
-    if (!item || item.switch().name !== 'scvBytes') {
+    if (item?.type !== 'scvBytes') {
       throw new Error(`WebAuthnSigData.${name} is missing or not bytes`);
     }
-    return Buffer.from(item.bytes());
+    return Buffer.from(item.bytes.value);
   };
   return {
     authenticatorData: readBytes('authenticator_data'),
@@ -130,10 +129,10 @@ function parseWebAuthnSignature(value) {
 
 function authDigest(networkPassphrase, entry, expiration, contextRuleIds) {
   const preimage = buildAuthorizationEntryPreimage(entry, expiration, networkPassphrase);
-  const signaturePayload = hash(preimage.toXDR());
+  const signaturePayload = hash(preimage.toXdr());
   const ruleIdsXdr = xdr.ScVal.scvVec(
     contextRuleIds.map((id) => xdr.ScVal.scvU32(id)),
-  ).toXDR();
+  ).toXdr();
   return {
     signaturePayload,
     authDigest: hash(Buffer.concat([signaturePayload, ruleIdsXdr])),
@@ -190,8 +189,9 @@ function validateFixtureIdentity(fixture) {
   if (fixture.provider?.id !== SMART_ACCOUNT_KIT_PROVIDER_ID) {
     throw new Error('fixture provider id does not match the Fresnica smart-account provider');
   }
-  if (fixture.provider?.smartAccountKitVersion !== SMART_ACCOUNT_KIT_VERSION) {
-    throw new Error(`fixture smart-account-kit version must be ${SMART_ACCOUNT_KIT_VERSION}`);
+  // The original v1 capture used 0.6.2 against the same pinned deployment.
+  if (!['0.6.2', SMART_ACCOUNT_KIT_VERSION].includes(fixture.provider?.smartAccountKitVersion)) {
+    throw new Error(`unsupported fixture smart-account-kit version: ${fixture.provider?.smartAccountKitVersion}`);
   }
   for (const [field, expected] of [
     ['accountWasmHash', STELLAR_TESTNET_SMART_ACCOUNT.accountWasmHash],
@@ -217,35 +217,35 @@ export async function verifySmartAccountAuthFixture(fixture) {
 
   // Decode the host function as a guard against accidentally capturing an
   // unrelated JSON request that merely has func/auth keys.
-  xdr.HostFunction.fromXDR(requireText(fixture.invocation?.funcXdr, 'fixture funcXdr'), 'base64');
+  xdr.HostFunction.fromXdr(requireText(fixture.invocation?.funcXdr, 'fixture funcXdr'), 'base64');
 
   const entries = [];
   for (const [index, encoded] of authXdr.entries()) {
-    const entry = xdr.SorobanAuthorizationEntry.fromXDR(requireText(encoded, `authXdr[${index}]`), 'base64');
-    const credentials = addressCredentials(entry.credentials());
-    const address = Address.fromScAddress(credentials.address()).toString();
+    const entry = xdr.SorobanAuthorizationEntry.fromXdr(requireText(encoded, `authXdr[${index}]`), 'base64');
+    const credentials = addressCredentials(entry.credentials);
+    const address = Address.fromScAddress(credentials.address).toString();
     if (address !== accountAddress) {
       throw new Error(`auth entry ${index} address ${address} does not match fixture account ${accountAddress}`);
     }
 
-    const contextRuleIds = readContextRuleIds(credentials.signature());
+    const contextRuleIds = readContextRuleIds(credentials.signature);
     const { signaturePayload, authDigest: digest } = authDigest(
       fixture.network.passphrase,
       entry,
-      credentials.signatureExpirationLedger(),
+      credentials.signatureExpirationLedger,
       contextRuleIds,
     );
 
     let matchingSigner = null;
-    for (const signerEntry of readSignerEntries(credentials.signature())) {
-      const signer = parseExternalSigner(signerEntry.key());
+    for (const { key, val } of readSignerEntries(credentials.signature)) {
+      const signer = parseExternalSigner(key);
       if (!signer || signer.verifier !== STELLAR_TESTNET_SMART_ACCOUNT.webauthnVerifierAddress) continue;
       if (signer.keyData.length <= 65) {
         throw new Error('WebAuthn signer keyData is missing credential ID bytes');
       }
       const signerCredentialId = encodeBase64Url(signer.keyData.subarray(65));
       if (signerCredentialId !== credentialId) continue;
-      matchingSigner = { signer, webAuthn: parseWebAuthnSignature(signerEntry.val()) };
+      matchingSigner = { signer, webAuthn: parseWebAuthnSignature(val) };
       break;
     }
     if (!matchingSigner) {
@@ -277,7 +277,7 @@ export async function verifySmartAccountAuthFixture(fixture) {
       index,
       address,
       contextRuleIds: Object.freeze([...contextRuleIds]),
-      signatureExpirationLedger: credentials.signatureExpirationLedger(),
+      signatureExpirationLedger: credentials.signatureExpirationLedger,
       signaturePayloadHex: Buffer.from(signaturePayload).toString('hex'),
       authDigestHex: Buffer.from(digest).toString('hex'),
       origin: requireText(clientData.origin, `auth entry ${index} WebAuthn origin`),

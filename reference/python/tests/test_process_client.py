@@ -342,7 +342,10 @@ def test_encrypted_backup_restores_with_passcode_only(core_client, tmp_path):
     original.backup(record.name, backup_path)
 
     restored = WalletManager(MemoryWalletStorage(), core_client=core_client)
-    restored_record = restored.restore_backup(backup_path, make_default=True)
+    restored_record = restored.restore_backup(
+        backup_path, make_default=True, wallet_password="passcode",
+        expected_address=record.address, expected_network=record.network,
+    )
     session = restored.unlock(restored_record.name, "passcode")
 
     assert restored_record.address == vector["public_key"]

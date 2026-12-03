@@ -15,7 +15,7 @@ use crate::soroban::{
     authorize_prepared_soroban, authorize_prepared_soroban_with_system_auth,
     prepare_soroban_invoke, sign_prepared_soroban, sign_prepared_soroban_with_providers,
     simulate_soroban_invoke, submit_prepared_soroban, validate_soroban_simulation,
-    PreparedSorobanTransaction, SorobanInvokeRequest, SorobanReview,
+    PreparedSorobanTransaction, SorobanAuthorizationReview, SorobanInvokeRequest, SorobanReview,
 };
 use crate::storage::WalletStorage;
 use crate::system_auth::SystemAuthUnlockProvider;
@@ -1619,6 +1619,7 @@ pub struct ContractInvokeReview {
     pub authorizers: Vec<String>,
     pub credential_types: Vec<String>,
     pub auth_entry_count: usize,
+    pub authorizations: Vec<SorobanAuthorizationReview>,
     pub total_fee_stroops: u32,
     pub resource_fee_stroops: i64,
     pub inclusion_fee_stroops: u32,
@@ -1650,6 +1651,7 @@ impl ContractInvokeReview {
             authorizers: review.authorizers.clone(),
             credential_types: review.credential_types.clone(),
             auth_entry_count: review.auth_entry_count,
+            authorizations: review.authorizations.clone(),
             total_fee_stroops: review.total_fee_stroops,
             resource_fee_stroops: review.resource_fee_stroops,
             inclusion_fee_stroops: review.inclusion_fee_stroops,
@@ -1725,6 +1727,20 @@ pub struct PreparedContractInvoke {
 impl PreparedContractInvoke {
     pub fn signing_transaction_hash_hex(&self) -> String {
         self.prepared.signing_transaction_hash_hex()
+    }
+
+    pub fn requires_authorization_approval(&self) -> bool {
+        self.prepared.requires_authorization_approval()
+    }
+
+    /// Bind approval to the hash and complete authorization trees shown at confirmation.
+    pub fn approve_authorizations(
+        &mut self,
+        reviewed_transaction_hash: &str,
+        reviewed_authorizations: &[SorobanAuthorizationReview],
+    ) -> Result<(), String> {
+        self.prepared
+            .approve_authorizations(reviewed_transaction_hash, reviewed_authorizations)
     }
 }
 
@@ -2641,6 +2657,7 @@ mod tests {
             authorizers: Vec::new(),
             credential_types: Vec::new(),
             auth_entry_count: 0,
+            authorizations: Vec::new(),
             total_fee_stroops: 100,
             resource_fee_stroops: 0,
             inclusion_fee_stroops: 100,
@@ -2716,7 +2733,7 @@ mod tests {
 
     #[test]
     fn current_stellar_asset_spec_is_sep41_interface_compatible() {
-        let entries = soroban_spec::read::parse_raw(stellar_asset_spec::xdr()).unwrap();
+        let entries = crate::rpc_gateway::stellar_asset_contract_spec().unwrap();
         let executable = ContractExecutableObservation {
             kind: ContractExecutableKind::StellarAsset,
             wasm_hash: None,

@@ -131,7 +131,7 @@ Do not authenticate first and then allow application code to replace the reviewe
 
 `smart-account-kit` Protocol-27 authorization binds context-rule IDs into the digest. Fresnica should preserve that property rather than reducing the flow to a generic "passkey succeeded" boolean.
 
-The reviewed Protocol-27 WebAuthn verifier also requires authenticator UP and UV flags. Upstream `smart-account-kit` 0.6.2 requests `userVerification: "preferred"`, which can produce UV=0 and is rejected by verifier error 3117. The Fresnica provider therefore injects a `@simplewebauthn/browser` 13.3.0 adapter that forces `userVerification: "required"` for registration, discovery and signing. This is a provider-level interoperability fix; no passkey material enters Core or the `WalletUnlockKey` path.
+The reviewed Protocol-27 WebAuthn verifier requires authenticator UP and UV flags. Smart Account Kit 0.11.0 requests `userVerification: "required"`. The Fresnica provider also enforces this setting in its `@simplewebauthn/browser` adapter for registration, discovery and signing. Passkey material stays within the provider boundary.
 
 ## Relayer is not signer custody
 
@@ -185,7 +185,7 @@ Do not assume a browser-only WebAuthn implementation is sufficient for React Nat
 
 ## Compatibility and release rules
 
-`smart-account-kit` is currently pre-1.0 and its package API may change. The first Fresnica provider prototype pins upstream package **0.6.2** and the upstream Protocol 27 Testnet deployment published on **2026-07-09**. The upstream project currently states that its SDK/demo/relayer integration has not undergone an independent security audit, so this checkpoint is Testnet-only and is not evidence for production/mainnet enablement. Fresnica must separately pin/verify package versions and on-chain contract/verifier deployments for every release.
+The Fresnica provider pins `smart-account-kit` **0.11.0** and the upstream Protocol 27 Testnet deployment published on **2026-07-09**. The upstream package is pre-1.0 and its API may change. The current Fresnica provider is a Testnet prototype. Verify the package version and on-chain contract and verifier deployments for every release.
 
 Before production enablement, record at minimum:
 

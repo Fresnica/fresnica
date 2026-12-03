@@ -112,7 +112,7 @@ public final class FresnicaWalletUnlockKeyStore {
     }
 
     /// Wraps/replaces one verified per-signer WalletUnlockKey without biometric authentication.
-    public func enroll(signerId: String, unlockKey: Data) throws {
+    public func enroll(signerId: String, unlockKey: Data, envelopeDigest: Data? = nil) throws {
         try validateSignerId(signerId)
         guard unlockKey.count == Self.unlockKeyLength else {
             throw StoreError.invalidUnlockKeyLength
@@ -136,11 +136,11 @@ public final class FresnicaWalletUnlockKeyStore {
         try upsertGenericPassword(
             service: signerService,
             account: signerId,
-            value: try JSONEncoder().encode(SignerRecord(domainTag: domain.tag, ciphertext: ciphertext))
+            value: try JSONEncoder().encode(SignerRecord(domainTag: domain.tag, ciphertext: ciphertext, envelopeDigest: envelopeDigest))
         )
     }
 
-    public func isEnrolled(signerId: String) throws -> Bool {
+    public func isEnrolled(signerId: String, envelopeDigest: Data? = nil) throws -> Bool {
         try validateSignerId(signerId)
         guard let domain = try activeDomainRecord(), try privateKeyExists(tag: domain.tag) else {
             return false
@@ -151,11 +151,11 @@ public final class FresnicaWalletUnlockKeyStore {
         guard let record = try? JSONDecoder().decode(SignerRecord.self, from: data) else {
             return false
         }
-        return record.domainTag == domain.tag
+        return record.domainTag == domain.tag && record.envelopeDigest == envelopeDigest
     }
 
     /// Biometric-gated unwrap of one signer's WalletUnlockKey.
-    public func load(signerId: String, reason: String) throws -> Data {
+    public func load(signerId: String, envelopeDigest: Data? = nil, reason: String) throws -> Data {
         try validateSignerId(signerId)
         guard !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw StoreError.emptyAuthenticationReason
@@ -167,7 +167,9 @@ public final class FresnicaWalletUnlockKeyStore {
               let record = try? JSONDecoder().decode(SignerRecord.self, from: data) else {
             throw StoreError.keychain(errSecItemNotFound)
         }
-        guard record.domainTag == domain.tag else { throw StoreError.staleSignerRecord }
+        guard record.domainTag == domain.tag, record.envelopeDigest == envelopeDigest else {
+            throw StoreError.staleSignerRecord
+        }
 
         let context = LAContext()
         context.localizedReason = reason
@@ -176,7 +178,7 @@ public final class FresnicaWalletUnlockKeyStore {
             throw StoreError.crypto("System-auth private key cannot unwrap WalletUnlockKey")
         }
         var cryptoError: Unmanaged<CFError>?
-        guard let clear = SecKeyCreateDecryptedData(
+        guard var clear = SecKeyCreateDecryptedData(
             privateKey,
             algorithm,
             record.ciphertext as CFData,
@@ -184,9 +186,18 @@ public final class FresnicaWalletUnlockKeyStore {
         ) as Data? else {
             throw StoreError.crypto(cryptoError?.takeRetainedValue().localizedDescription)
         }
+        var accepted = false
+        defer {
+            if !accepted { clear.resetBytes(in: 0..<clear.count) }
+        }
+        guard try activeDomainRecord()?.tag == domain.tag,
+              try genericPassword(service: signerService, account: signerId) == data else {
+            throw StoreError.staleSignerRecord
+        }
         guard clear.count == Self.unlockKeyLength else {
             throw StoreError.invalidStoredUnlockKeyLength
         }
+        accepted = true
         return clear
     }
 
@@ -391,6 +402,7 @@ public final class FresnicaWalletUnlockKeyStore {
     private struct SignerRecord: Codable, Equatable {
         let domainTag: Data
         let ciphertext: Data
+        let envelopeDigest: Data?
     }
 
     public enum StoreError: Swift.Error, Equatable {

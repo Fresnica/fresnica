@@ -11,14 +11,19 @@ import requests
 
 from .errors import FresnicaError, NetworkError
 from .models import Asset
+from .public_http import fetch_json
 
 
 STELLAR_EXPERT_ASSETS = "https://api.stellar.expert/explorer/public/asset"
-ASSET_LIST_CATALOGUE = "https://stellar-asset-lists.github.io/index/"
 REQUEST_TIMEOUT = 5
 MAX_RECOMMENDED = 50
 MAX_CURATED_PER_SOURCE = 50
-_CURATED_SOURCE_ORDER = ("lobstr", "soroswap", "stellar-expert")
+# Published source URLs from stellar-asset-lists/index. Keep destinations local.
+_CURATED_SOURCES = (
+    ("lobstr", "https://lobstr.co/api/v1/sep/assets/curated.json"),
+    ("soroswap", "https://raw.githubusercontent.com/soroswap/token-list/main/tokenList.json"),
+    ("stellar-expert", "https://api.stellar.expert/explorer/public/asset-list/top50"),
+)
 _ASSET_ID = re.compile(r"^(.+)-(G[A-Z2-7]{55})-\d+$")
 
 
@@ -130,35 +135,12 @@ class AssetCatalogService:
         return entries
 
     def _fetch_curated(self, limit: int) -> tuple[list[AssetCatalogEntry], int]:
-        response = self.session.get(ASSET_LIST_CATALOGUE, params=None, timeout=self.timeout)
-        response.raise_for_status()
-        descriptors = response.json()
-        if not isinstance(descriptors, list):
-            raise NetworkError("Asset-list catalogue response is malformed")
-
-        selected: dict[str, dict] = {}
-        for descriptor in descriptors:
-            if not isinstance(descriptor, dict):
-                continue
-            source = _curated_source(descriptor)
-            url = descriptor.get("url")
-            if source and isinstance(url, str) and url:
-                selected[source] = descriptor
-
         entries: list[AssetCatalogEntry] = []
         positions: dict[Asset, int] = {}
         failures = 0
-        for source in _CURATED_SOURCE_ORDER:
-            descriptor = selected.get(source)
-            if descriptor is None:
-                failures += 1
-                continue
+        for source, url in _CURATED_SOURCES:
             try:
-                list_response = self.session.get(
-                    str(descriptor["url"]), params=None, timeout=self.timeout
-                )
-                list_response.raise_for_status()
-                payload = list_response.json()
+                payload = fetch_json(self.session.get, url, timeout=self.timeout)
                 assets = payload.get("assets", []) if isinstance(payload, dict) else []
                 if not isinstance(assets, list):
                     raise NetworkError("Curated asset-list response is malformed")
@@ -178,8 +160,8 @@ class AssetCatalogService:
         return entries, failures
 
     def _fetch_ranked(self, limit: int) -> list[AssetCatalogEntry]:
-        response = self.session.get(
-            STELLAR_EXPERT_ASSETS,
+        payload = fetch_json(
+            self.session.get, STELLAR_EXPERT_ASSETS,
             params={
                 "sort": "rating",
                 "order": "desc",
@@ -187,8 +169,6 @@ class AssetCatalogService:
             },
             timeout=self.timeout,
         )
-        response.raise_for_status()
-        payload = response.json()
         if not isinstance(payload, dict):
             raise NetworkError("Ranked asset catalog response is malformed")
         records = payload.get("_embedded", {}).get("records", [])
@@ -247,17 +227,6 @@ def _entry_from_stellar_expert(raw) -> AssetCatalogEntry | None:
         name=_optional_text(toml.get("name")),
         org=_optional_text(toml.get("orgName")),
     )
-
-
-def _curated_source(descriptor: dict) -> str | None:
-    text = f"{descriptor.get('name', '')} {descriptor.get('provider', '')}".lower()
-    if "lobstr" in text:
-        return "lobstr"
-    if "soroswap" in text:
-        return "soroswap"
-    if "stellarexpert" in text or "stellar expert" in text:
-        return "stellar-expert"
-    return None
 
 
 def _entry_from_sep42(raw, source: str) -> AssetCatalogEntry | None:

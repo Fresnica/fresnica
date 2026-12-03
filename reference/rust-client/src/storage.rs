@@ -77,7 +77,7 @@ impl WalletStorage {
         }
         let text = serde_json::to_string_pretty(record)
             .map_err(|error| format!("unable to encode wallet record: {error}"))?;
-        atomic_write(&path, &(text + "\n"))
+        atomic_write(&path, &(text + "\n"), overwrite)
     }
 
     pub fn load(&self, name: &str) -> Result<WalletRecord, String> {
@@ -132,7 +132,7 @@ impl WalletStorage {
 
     pub fn set_default(&self, name: &str) -> Result<(), String> {
         self.load(name)?;
-        atomic_write(&self.default_path, &(name.to_owned() + "\n"))
+        atomic_write(&self.default_path, &(name.to_owned() + "\n"), true)
     }
 
     pub fn resolve(&self, name: Option<&str>) -> Result<WalletRecord, String> {
@@ -185,7 +185,7 @@ impl WalletStorage {
         };
         let text = serde_json::to_string_pretty(&backup)
             .map_err(|error| format!("unable to encode wallet backup: {error}"))?;
-        atomic_write(destination, &(text + "\n"))
+        atomic_write(destination, &(text + "\n"), overwrite)
     }
 
     pub fn read_backup(path: &Path) -> Result<WalletRecord, String> {
@@ -234,27 +234,27 @@ fn default_network() -> String {
     "mainnet".to_owned()
 }
 
-fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
-    let mut temporary_name = path.as_os_str().to_owned();
-    temporary_name.push(".tmp");
-    let temporary = PathBuf::from(temporary_name);
-    let result = (|| {
-        fs::write(&temporary, text)
-            .map_err(|error| format!("unable to write {}: {error}", path.display()))?;
-        restrict_file(&temporary)?;
-        #[cfg(windows)]
-        if path.exists() {
-            fs::remove_file(path)
-                .map_err(|error| format!("unable to replace {}: {error}", path.display()))?;
-        }
-        fs::rename(&temporary, path)
-            .map_err(|error| format!("unable to replace {}: {error}", path.display()))?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
+fn atomic_write(path: &Path, text: &str, overwrite: bool) -> Result<(), String> {
+    use std::io::Write as _;
+
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)
+        .map_err(|error| format!("unable to create temporary wallet file: {error}"))?;
+    temporary
+        .write_all(text.as_bytes())
+        .and_then(|()| temporary.as_file().sync_all())
+        .map_err(|error| format!("unable to write {}: {error}", path.display()))?;
+    let result = if overwrite {
+        temporary.persist(path)
+    } else {
+        temporary.persist_noclobber(path)
+    };
     result
+        .map(|_| ())
+        .map_err(|error| format!("unable to save {}: {error}", path.display()))
 }
 
 #[cfg(unix)]
@@ -266,18 +266,6 @@ fn restrict_directory(path: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn restrict_directory(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn restrict_file(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-        .map_err(|error| format!("unable to protect wallet file: {error}"))
-}
-
-#[cfg(not(unix))]
-fn restrict_file(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 

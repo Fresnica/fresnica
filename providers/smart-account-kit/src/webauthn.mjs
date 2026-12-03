@@ -9,9 +9,9 @@ function requireWebAuthnFunction(webAuthn, name) {
  * Force user verification for every passkey operation.
  *
  * The reviewed Protocol 27 WebAuthn verifier rejects assertions without the UV
- * authenticator flag. smart-account-kit 0.6.2 requests `preferred`, which can
- * legally return UV=0. Fresnica tightens that provider boundary to `required`
- * for registration, discovery authentication and transaction signing alike.
+ * authenticator flag. Fresnica requires user verification for registration,
+ * discovery authentication and transaction signing, including with injected
+ * WebAuthn adapters.
  */
 export function requireUserVerification(webAuthn) {
   const startRegistration = requireWebAuthnFunction(webAuthn, 'startRegistration');

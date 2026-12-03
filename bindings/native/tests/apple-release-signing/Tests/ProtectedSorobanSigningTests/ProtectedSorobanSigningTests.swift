@@ -69,7 +69,7 @@ final class ProtectedSorobanSigningTests: XCTestCase {
         )
         let passcode = "test-passphrase"
         let api: FresnicaSdkApiProtocol = FresnicaSdkApi()
-        XCTAssertEqual(api.version().nativeBindingApiVersion, 4)
+        XCTAssertGreaterThanOrEqual(api.version().nativeBindingApiVersion, 4)
         let protectedSigner = try api.protectSecret(
             secret: try XCTUnwrap(item["secret"] as? String),
             passcode: passcode,

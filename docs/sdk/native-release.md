@@ -16,7 +16,7 @@ native-sdk-vMAJOR.MINOR.PATCH
 
 Pre-1.0 consumers must pin an exact release. `NATIVE_BINDING_API_VERSION`, `SDK_API_VERSION` and `CLIENT_API_VERSION` remain independent runtime/API compatibility versions and are recorded in the release manifest; changing one of those constants requires explicit compatibility review even when the package version also changes.
 
-The v0.4.0 release contract uses Native Binding API 4 / SDK API 5 / Core Client API 5 and adds [protected detached Soroban authorization entry signing](../platforms/mobile/protected-soroban-authorization-signing.md). The existing transaction and SEP-53 signing domains are unchanged.
+The v0.4.0 release contract uses Native Binding API 4 / SDK API 5 / Core Client API 5 and adds passcode-based detached Soroban authorization signing. The v0.5.0 preview uses Native Binding API 5 and implements [version 2 of the detached signing contract](../platforms/mobile/protected-soroban-authorization-signing.md) with biometric approval.
 
 A release is immutable. The release workflow refuses to replace an existing tag/release. A correction requires a new package version and marker.
 

@@ -18,14 +18,18 @@ function fakeKit(overrides = {}) {
   return {
     contractId: null,
     credentialId: null,
-    async connectWallet() { return null; },
+    async connectWallet() {
+      return this.contractId && this.credentialId
+        ? { contractId: this.contractId, credentialId: this.credentialId }
+        : null;
+    },
     async disconnect() {},
     ...overrides,
   };
 }
 
 test('pins the reviewed upstream provider and Protocol 27 testnet deployment', () => {
-  assert.equal(SMART_ACCOUNT_KIT_VERSION, '0.6.2');
+  assert.equal(SMART_ACCOUNT_KIT_VERSION, '0.11.0');
   assert.match(STELLAR_TESTNET_SMART_ACCOUNT.accountWasmHash, /^[0-9a-f]{64}$/);
   assert.match(STELLAR_TESTNET_SMART_ACCOUNT.webauthnVerifierAddress, /^C/);
   assert.equal(STELLAR_TESTNET_SMART_ACCOUNT.deploymentDate, '2026-07-09');
@@ -65,8 +69,9 @@ test('restores and connects contract accounts without inventing an Ed25519 signe
   const kit = fakeKit({
     async connectWallet(options) {
       calls.push(options);
-      if (options === undefined) return { contractId: CONTRACT, credentialId: 'cred-1' };
-      return { contractId: options.contractId, credentialId: options.credentialId };
+      this.contractId = options?.contractId ?? CONTRACT;
+      this.credentialId = options?.credentialId ?? 'cred-1';
+      return { contractId: this.contractId, credentialId: this.credentialId };
     },
   });
   const provider = new SmartAccountKitProvider(kit);
@@ -130,6 +135,8 @@ test('wallet creation is non-submitting by default and never returns raw WebAuth
 test('uses upstream signAndSubmit because WebAuthn signatures require re-simulation', async () => {
   const transaction = { assembled: true };
   const kit = fakeKit({
+    contractId: CONTRACT,
+    credentialId: "cred-1",
     async signAndSubmit(received, options) {
       assert.equal(received, transaction);
       assert.deepEqual(options, { forceMethod: 'relayer' });
@@ -137,6 +144,7 @@ test('uses upstream signAndSubmit because WebAuthn signatures require re-simulat
     },
   });
   const provider = new SmartAccountKitProvider(kit);
+  await provider.restore();
   assert.deepEqual(
     await provider.signAndSubmit(transaction, { forceMethod: 'relayer' }),
     { status: 'confirmed', hash: 'abc', ledger: 123 },
@@ -147,12 +155,15 @@ test('uses upstream signAndSubmit because WebAuthn signatures require re-simulat
 test('testnet transfer delegates native-token signing/submission without exposing auth material', async () => {
   const calls = [];
   const kit = fakeKit({
+    contractId: CONTRACT,
+    credentialId: "cred-1",
     async transfer(token, recipient, amount, options) {
       calls.push({ token, recipient, amount, options });
       return { success: true, hash: 'transfer-hash', ledger: 456 };
     },
   });
   const provider = new SmartAccountKitProvider(kit);
+  await provider.restore();
   assert.deepEqual(
     await provider.transfer({ recipient: CONTRACT, amount: 1 }),
     { status: 'confirmed', hash: 'transfer-hash', ledger: 456 },
@@ -179,4 +190,20 @@ test('normalizes expected smart-account submission failures', () => {
       hash: 'deadbeef',
     },
   );
+});
+
+
+test('rejects mismatched selection and blocks signing after wallet state drift', async () => {
+  const kit = fakeKit({
+    contractId: CONTRACT,
+    credentialId: 'cred-1',
+    async signAndSubmit() { assert.fail('signing must be blocked'); },
+  });
+  const provider = new SmartAccountKitProvider(kit);
+  await assert.rejects(provider.connect({ accountAddress: OTHER_CONTRACT }), /did not match/);
+  await assert.rejects(provider.connect({ credentialId: 'other-credential' }), /did not match/);
+  await provider.connect({ accountAddress: CONTRACT, credentialId: 'cred-1' });
+  kit.contractId = OTHER_CONTRACT;
+  assert.equal(provider.activeAccount(), null);
+  await assert.rejects(provider.signAndSubmit({}), /Reconnect the selected smart account/);
 });

@@ -28,6 +28,7 @@ const REQUIRED_METHODS = [
   'signMessageWithSystemAuth',
   'signMessageWithPasscode',
   'signSorobanAuthorizationXdrWithPasscode',
+  'signSorobanAuthorizationXdrWithSystemAuth',
   'signWithSystemAuth',
   'signWithPasscode',
 ];
@@ -40,7 +41,6 @@ const FORBIDDEN_FRAMEWORK_METHODS = [
   'prepareMessageSigning',
   'verifyMessageSignature',
   'signSorobanAuthorizationXdr',
-  'signSorobanAuthorizationXdrWithSystemAuth',
   'prepareSorobanAuthorizationSigning',
   'applySorobanEd25519Signature',
 ];
@@ -61,7 +61,10 @@ test('Android adapter targets Native SDK and preserves the reviewed JS surface',
   }
   assert.match(source, /message\.toByteArray\(Charsets\.UTF_8\)/, 'Android must encode the reviewed dapp message as explicit UTF-8');
   assert.match(source, /authorization\.verifyProtectedSignerPassphrase\(/, 'Android passphrase verification must stay behind the native authorization facade');
+  assert.match(source, /fun hasSignerSystemAuth\(envelopeJson: String, expectedSignerPublicKey: String/);
+  assert.match(source, /fun reprotect\([\s\S]*?\)\.also \{ authorization\.removeSignerSystemAuth\(expectedSignerPublicKey\) \}/);
   assert.match(source, /core\.signSorobanAuthorizationXdrWithPasscode\(\s*envelopeJson,\s*appPasscode,\s*expectedSignerPublicKey,\s*entry,\s*networkPassphrase,/s);
+  assert.match(source, /authorization\.beginSystemAuthSorobanAuthorizationSign\(\s*envelopeJson,\s*expectedSignerPublicKey,\s*entry,\s*networkPassphrase,?\s*\)/);
   assert.match(source, /NativeSdkException\.InvalidAuthorization -> promise\.reject\(ERROR_INVALID_AUTHORIZATION/);
   assert.match(source, /authorization\.signWithPasscode\(\s*envelopeJson,\s*appPasscode,\s*expectedSignerPublicKey,\s*transactionXdr,\s*networkPassphrase,/s, 'Android must forward the exact signer, transaction bytes and network to Native SDK');
 });
@@ -88,6 +91,8 @@ test('Apple adapter targets Native SDK and preserves the reviewed bridge surface
   ]);
   assert.match(source, /import FresnicaSDK/);
   assert.match(source, /private let core: FresnicaSdkApiProtocol/);
+  assert.match(shim, /RCT_EXTERN_METHOD\(hasSignerSystemAuth:\(NSString \*\)envelopeJson\s+expectedSignerPublicKey:/);
+  assert.match(source, /let protected = try core\.reprotect\([\s\S]*?try authorization\.removeSignerSystemAuth\(expectedSignerPublicKey: expectedSignerPublicKey\)\s+resolve\(protectedSignerDictionary\(protected\)\)/);
   assert.equal((source.match(/@unknown default:/g) ?? []).length, 2, 'Swift 6 error mapping must tolerate future Native SDK enum cases');
   assert.doesNotMatch(source, /MobileCoreApi|MobileCoreError/);
   assert.doesNotMatch(source, /class FresnicaSignerAuthorization|class FresnicaWalletUnlockKeyStore/);
@@ -103,6 +108,7 @@ test('Apple adapter targets Native SDK and preserves the reviewed bridge surface
   assert.match(source, /Data\(message\.utf8\)/, 'Apple must encode the reviewed dapp message as explicit UTF-8');
   assert.match(source, /authorization\.verifyProtectedSignerPassphrase\(/, 'Apple passphrase verification must stay behind the native authorization facade');
   assert.match(source, /core\.signSorobanAuthorizationXdrWithPasscode\(\s*envelopeJson: envelopeJson,\s*appPasscode: appPasscode,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*authorizationEntryXdr: entry,\s*networkPassphrase: networkPassphrase/s);
+  assert.match(source, /authorization\.signSorobanAuthorizationXdrWithSystemAuth\(\s*envelopeJson: envelopeJson,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*authorizationEntryXdr: entry,\s*networkPassphrase: networkPassphrase,\s*reason: reason\s*\)/);
   assert.match(source, /\.InvalidAuthorization\(detail\): return \("invalid-authorization", detail\)/);
   assert.match(source, /authorization\.signWithPasscode\(\s*envelopeJson: envelopeJson,\s*appPasscode: appPasscode,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*transactionXdr: transactionXdr,\s*networkPassphrase: networkPassphrase/s, 'Apple must forward the exact signer, transaction bytes and network to Native SDK');
 });
