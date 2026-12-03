@@ -6,9 +6,17 @@ import Security
 ///
 /// One Keychain-protected EC private key authorizes use of every local software signer on this
 /// installation. Its public key wraps each signer's independent WalletUnlockKey without prompting.
-/// The private key is gated by device user presence and is used only to unwrap during signing.
+/// The private key is gated by platform authentication and is used only to unwrap during signing.
 public final class FresnicaWalletUnlockKeyStore {
     public static let unlockKeyLength = 32
+
+#if os(iOS)
+    private static let authenticationPolicy: LAPolicy = .deviceOwnerAuthenticationWithBiometrics
+    private static let keyAccessFlags: SecAccessControlCreateFlags = [.biometryCurrentSet]
+#else
+    private static let authenticationPolicy: LAPolicy = .deviceOwnerAuthentication
+    private static let keyAccessFlags: SecAccessControlCreateFlags = [.userPresence]
+#endif
 
     private let domainService: String
     private let signerService: String
@@ -23,7 +31,7 @@ public final class FresnicaWalletUnlockKeyStore {
     public func canEnrollSystemAuth() -> Bool {
         let context = LAContext()
         var error: NSError?
-        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+        return context.canEvaluatePolicy(Self.authenticationPolicy, error: &error)
     }
 
     @available(*, deprecated, message: "Use canEnrollSystemAuth()")
@@ -41,13 +49,10 @@ public final class FresnicaWalletUnlockKeyStore {
             throw StoreError.emptyAuthenticationReason
         }
 
-        let context = LAContext()
-        var authenticationError: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authenticationError) else {
-            throw StoreError.biometryUnavailable(authenticationError?.localizedDescription)
-        }
+        let context = authenticationContext(reason: reason)
+        try requireAuthenticationAvailable(context)
 
-        let previous = try activeDomainRecord()
+        let previous = try storedDomainRecord()
         let tag = Data("com.fresnica.system-auth.\(UUID().uuidString)".utf8)
         let privateKey = try createPrivateKey(tag: tag)
         var committed = false
@@ -80,7 +85,6 @@ public final class FresnicaWalletUnlockKeyStore {
             throw StoreError.crypto(cryptoError?.takeRetainedValue().localizedDescription)
         }
 
-        context.localizedReason = reason
         let authenticatedKey = try loadPrivateKey(tag: tag, context: context)
         cryptoError = nil
         guard var clear = SecKeyCreateDecryptedData(
@@ -100,7 +104,11 @@ public final class FresnicaWalletUnlockKeyStore {
         guard let publicData = SecKeyCopyExternalRepresentation(publicKey, &cryptoError) as Data? else {
             throw StoreError.crypto(cryptoError?.takeRetainedValue().localizedDescription)
         }
-        try storeActiveDomain(DomainRecord(tag: tag, publicKey: publicData))
+        try storeActiveDomain(DomainRecord(
+            tag: tag,
+            publicKey: publicData,
+            biometricsOnly: Self.authenticationPolicy == .deviceOwnerAuthenticationWithBiometrics
+        ))
         committed = true
 
         // Signer records are domain-tagged and therefore fail closed after the active domain changes.
@@ -171,8 +179,10 @@ public final class FresnicaWalletUnlockKeyStore {
             throw StoreError.staleSignerRecord
         }
 
-        let context = LAContext()
-        context.localizedReason = reason
+        let context = authenticationContext(reason: reason)
+#if os(iOS)
+        try requireAuthenticationAvailable(context)
+#endif
         let privateKey = try loadPrivateKey(tag: domain.tag, context: context)
         guard SecKeyIsAlgorithmSupported(privateKey, .decrypt, algorithm) else {
             throw StoreError.crypto("System-auth private key cannot unwrap WalletUnlockKey")
@@ -207,10 +217,26 @@ public final class FresnicaWalletUnlockKeyStore {
     }
 
     public func deleteDomain() throws {
-        let active = try activeDomainRecord()
+        let active = try storedDomainRecord()
         try deleteAllSignerRecords()
         try deleteGenericPassword(service: domainService, account: activeDomainAccount)
         if let active { try deletePrivateKey(tag: active.tag) }
+    }
+
+    private func authenticationContext(reason: String) -> LAContext {
+        let context = LAContext()
+        context.localizedReason = reason
+#if os(iOS)
+        context.localizedFallbackTitle = ""
+#endif
+        return context
+    }
+
+    private func requireAuthenticationAvailable(_ context: LAContext) throws {
+        var error: NSError?
+        guard context.canEvaluatePolicy(Self.authenticationPolicy, error: &error) else {
+            throw StoreError.biometryUnavailable(error?.localizedDescription)
+        }
     }
 
     private func createPrivateKey(tag: Data) throws -> SecKey {
@@ -218,7 +244,7 @@ public final class FresnicaWalletUnlockKeyStore {
         guard let accessControl = SecAccessControlCreateWithFlags(
             nil,
             kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-            [.userPresence],
+            Self.keyAccessFlags,
             &accessError
         ) else {
             throw StoreError.accessControlCreationFailed(
@@ -304,6 +330,15 @@ public final class FresnicaWalletUnlockKeyStore {
     }
 
     private func activeDomainRecord() throws -> DomainRecord? {
+        guard let record = try storedDomainRecord() else { return nil }
+#if os(iOS)
+        // Domains created with user presence can still unlock with the device passcode.
+        guard record.biometricsOnly == true else { return nil }
+#endif
+        return record
+    }
+
+    private func storedDomainRecord() throws -> DomainRecord? {
         guard let data = try genericPassword(service: domainService, account: activeDomainAccount) else {
             return nil
         }
@@ -397,6 +432,7 @@ public final class FresnicaWalletUnlockKeyStore {
     private struct DomainRecord: Codable, Equatable {
         let tag: Data
         let publicKey: Data
+        let biometricsOnly: Bool?
     }
 
     private struct SignerRecord: Codable, Equatable {

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ADAPTER_DIR = path.resolve(TEST_DIR, '../..');
+const REPO_DIR = path.resolve(ADAPTER_DIR, '../..');
 
 const REQUIRED_METHODS = [
   'parseAccount',
@@ -113,6 +114,18 @@ test('Apple adapter targets Native SDK and preserves the reviewed bridge surface
   assert.match(source, /authorization\.signWithPasscode\(\s*envelopeJson: envelopeJson,\s*appPasscode: appPasscode,\s*expectedSignerPublicKey: expectedSignerPublicKey,\s*transactionXdr: transactionXdr,\s*networkPassphrase: networkPassphrase/s, 'Apple must forward the exact signer, transaction bytes and network to Native SDK');
 });
 
+
+test('iOS signing requires a biometric Keychain domain', async () => {
+  const source = await readFile(
+    path.join(REPO_DIR, 'bindings/native/platform/apple/FresnicaWalletUnlockKeyStore.swift'),
+    'utf8',
+  );
+  assert.match(source, /#if os\(iOS\)\s+private static let authenticationPolicy: LAPolicy = \.deviceOwnerAuthenticationWithBiometrics\s+private static let keyAccessFlags: SecAccessControlCreateFlags = \[\.biometryCurrentSet\]\s+#else/);
+  assert.match(source, /SecAccessControlCreateWithFlags\(\s*nil,\s*kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,\s*Self\.keyAccessFlags,/);
+  assert.match(source, /#if os\(iOS\)\s+context\.localizedFallbackTitle = ""\s+#endif/);
+  assert.match(source, /#if os\(iOS\)\s+try requireAuthenticationAvailable\(context\)\s+#endif\s+let privateKey = try loadPrivateKey/);
+  assert.match(source, /guard record\.biometricsOnly == true else \{ return nil \}/);
+});
 
 test('Apple binary build compiles framework glue without absorbing Native SDK source', async () => {
   const build = await readFile(path.join(ADAPTER_DIR, 'apple/build.sh'), 'utf8');

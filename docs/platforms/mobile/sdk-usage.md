@@ -1,6 +1,6 @@
 # Fresnica Mobile SDK 使用指南
 
-Status: **Mobile integration preview — Native SDK v0.5.0**.
+Status: **Mobile integration preview — Native SDK v0.5.1**.
 
 本文件是独立 `fresnica-mobile` 项目的开工入口。Mobile 不应复制或重新编译 Fresnica Rust Core；它消费已发布的 Native SDK，并在自己的 React Native/toolchain 环境中一次性编译 canonical React Native adapter。
 
@@ -8,13 +8,13 @@ Status: **Mobile integration preview — Native SDK v0.5.0**.
 
 当前 generalized Native SDK / Mobile security 基线：
 
-- Native SDK release/tag: `native-sdk-v0.5.0`
+- Native SDK release/tag: `native-sdk-v0.5.1`
 - Release target commit: recorded in the release manifest (`git_commit`)
-- Native SDK package: `0.5.0`
+- Native SDK package: `0.5.1`
 - Native Binding API: `5`
 - Universal SDK API: `5`
 - Core Client API: `5`
-- React Native adapter source: `0.5.0`
+- React Native adapter source: `0.5.1`
 - Android: `minSdk 26`, `armeabi-v7a`, `x86`, `x86_64`, `arm64-v8a`
 - Apple: iOS `13.4+`, macOS `12.0+`
 - React Native real-consumer validation baseline: RN `0.87` with CocoaPods on macOS/Xcode
@@ -23,7 +23,7 @@ New Mobile work MUST NOT use the legacy `mobile-sdk-v0.1.0` artifact or the supe
 
 Pre-1.0 consumers should pin exact SDK and React Native versions. Do not use floating SDK versions or React Native semver ranges for the adapter build.
 
-> Native SDK and adapter `0.5.0` add biometric approval for [detached Soroban authorization](protected-soroban-authorization-signing.md). Protected Classic/Soroban transaction signing follows [the Mobile signing contract](protected-software-signing.md). Validate the prerelease on Android and iOS devices before adopting it in a production Mobile build.
+> Native SDK and adapter `0.5.1` require biometrics for Mobile system authentication. Use the wallet passphrase when biometrics are unavailable or locked out. Upgrading iOS users must re-enroll system authentication. The [Mobile signing contract](protected-software-signing.md) covers Classic/Soroban transactions, and [detached Soroban authorization](protected-soroban-authorization-signing.md) has its own contract. Validate the prerelease on Android and iOS devices before adopting it in a production Mobile build.
 
 ## 2. Mobile 消费的边界
 
@@ -58,15 +58,15 @@ Fresnica owns cryptography, signer identity checks, protected-envelope semantics
 Release page:
 
 ```text
-https://github.com/Fresnica/fresnica/releases/tag/native-sdk-v0.5.0
+https://github.com/Fresnica/fresnica/releases/tag/native-sdk-v0.5.1
 ```
 
 Consumer-facing files are:
 
 ```text
-fresnica-native-sdk-0.5.0.aar
-FresnicaSDK-0.5.0-apple.zip
-fresnica-native-sdk-0.5.0-manifest.json
+fresnica-native-sdk-0.5.1.aar
+FresnicaSDK-0.5.1-apple.zip
+fresnica-native-sdk-0.5.1-manifest.json
 SHA256SUMS
 ```
 
@@ -77,7 +77,7 @@ Recommended Mobile-owned layout:
 ```text
 vendor/fresnica/
   native/
-    fresnica-native-sdk-0.5.0.aar
+    fresnica-native-sdk-0.5.1.aar
     FresnicaSDK.xcframework
     FresnicaSDKFFI.xcframework
   adapter/
@@ -108,7 +108,7 @@ Values such as `^0.87.0`, `~0.87.0`, `latest` or workspace ranges are rejected b
 Copy:
 
 ```text
-fresnica-native-sdk-0.5.0.aar
+fresnica-native-sdk-0.5.1.aar
 ```
 
 into the Mobile-controlled native artifact location.
@@ -117,7 +117,7 @@ Because the GitHub release is a raw AAR rather than a Maven publication, the And
 
 ```gradle
 dependencies {
-    implementation files("path/to/fresnica-native-sdk-0.5.0.aar")
+    implementation files("path/to/fresnica-native-sdk-0.5.1.aar")
     implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"
     implementation "net.java.dev.jna:jna:5.12.1@aar"
     implementation "androidx.annotation:annotation:1.8.2"
@@ -139,7 +139,7 @@ The Native SDK AAR itself contains:
 Extract:
 
 ```text
-FresnicaSDK-0.5.0-apple.zip
+FresnicaSDK-0.5.1-apple.zip
 ```
 
 which contains:
@@ -168,7 +168,7 @@ node adapters/react-native/tooling/fresnica-adapter.mjs \
   build react-native \
   --platform android \
   --project /path/to/fresnica-mobile \
-  --native-android-aar /path/to/fresnica-native-sdk-0.5.0.aar \
+  --native-android-aar /path/to/fresnica-native-sdk-0.5.1.aar \
   --out /path/to/fresnica-mobile/vendor/fresnica/adapter/react-native
 ```
 
@@ -340,7 +340,7 @@ The canonical adapter exposes:
 - `signWithSystemAuth`
 - `signWithPasscode`
 - `signSorobanAuthorizationXdrWithPasscode`
-- `signSorobanAuthorizationXdrWithSystemAuth` (Native SDK and adapter `0.5.0`)
+- `signSorobanAuthorizationXdrWithSystemAuth` (Native SDK and adapter `0.5.1`)
 
 `signWithPasscode` and `signWithSystemAuth` MUST follow [Protected Software Transaction Signing](protected-software-signing.md). The same reviewed method is used for Classic and Soroban final transaction envelopes; Mobile must not add a second Soroban transaction signer. For detached entries, follow [Protected Soroban Authorization Entry Signing](protected-soroban-authorization-signing.md) and require independent review and fresh authorization for each entry.
 
@@ -495,7 +495,7 @@ Mobile should upgrade by pinning a newer Native SDK release and rebuilding the f
 Mobile integration baseline is considered established when its CI proves:
 
 - exact React Native version is pinned;
-- `native-sdk-v0.5.0` artifacts are checksum-verified and stored/pinned;
+- `native-sdk-v0.5.1` artifacts are checksum-verified and stored/pinned;
 - Android adapter binary is built once and stored;
 - Apple adapter binary is built once and stored;
 - `adapter-manifest.json` passes compatibility checking;
