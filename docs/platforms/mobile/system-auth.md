@@ -12,6 +12,8 @@ Fresnica app passcode > device system authentication
 
 System authentication is a device-local authorization convenience for routine signing. It is not the Fresnica passcode, not a recovery credential, and not sufficient for Reveal / Export or passcode rotation.
 
+Mobile system authentication requires Face ID, Touch ID or strong Android biometrics. The phone PIN does not authorize signing. Use the Fresnica wallet passphrase when biometrics are unavailable or locked out.
+
 ## Core invariants
 
 1. Each protected software signer keeps its own canonical Core envelope, random salt/nonce and 32-byte `WalletUnlockKey`.
@@ -187,25 +189,26 @@ Later signer registration encrypts the 32-byte `WalletUnlockKey` with the public
 
 Routine signing calls `beginUnlock`, authenticates the returned `BiometricPrompt.CryptoObject(Cipher)`, then `finishUnlock` obtains exactly 32 bytes for immediate Native SDK signing.
 
-## Apple implementation
+## iOS implementation
 
 Implementation:
 
 - `bindings/native/platform/apple/FresnicaWalletUnlockKeyStore.swift`
 - `bindings/native/platform/apple/FresnicaSignerAuthorization.swift`
 
-The v0.2 Apple domain uses one P-256 private key protected by Keychain/Security access control:
+The iOS domain uses one P-256 private key protected by Keychain/Security access control:
 
 - `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`;
 - `biometryCurrentSet`;
-- `privateKeyUsage`;
 - no synchronization or migration to another device.
 
 Per-signer `WalletUnlockKey` values are wrapped with the public key using ECIES and stored as ciphertext records. Public-key wrapping does not require Face ID/Touch ID.
 
-Routine unwrap uses the protected private key with a fresh `LAContext`; the private-key operation triggers the system authentication that releases the 32-byte key into native memory for immediate signing.
+Routine unwrap uses a fresh `LAContext` and checks `deviceOwnerAuthenticationWithBiometrics`. Keychain gates retrieval of the private key on the enrolled biometric set, allowing the key to unwrap the 32-byte `WalletUnlockKey` for immediate native signing.
 
 Changing the enrolled biometric set invalidates the domain private key. Fresnica then falls back to the app passcode and may initialize a replacement domain once.
+
+Starting with Native SDK `0.5.1`, iOS treats existing system-auth domains without a biometric-only registration as unavailable for signing. To restore biometric signing, initialize the new domain and register each signer with the Fresnica wallet passphrase. The existing protected signer envelopes can still be used with the wallet passphrase.
 
 ## React Native high-level API
 

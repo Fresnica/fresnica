@@ -18,6 +18,8 @@ Pre-1.0 consumers must pin an exact release. `NATIVE_BINDING_API_VERSION`, `SDK_
 
 The v0.4.0 release contract uses Native Binding API 4 / SDK API 5 / Core Client API 5 and adds passcode-based detached Soroban authorization signing. The v0.5.0 preview uses Native Binding API 5 and implements [version 2 of the detached signing contract](../platforms/mobile/protected-soroban-authorization-signing.md) with biometric approval.
 
+The v0.5.1 preview requires biometrics for iOS system-auth signing. Existing iOS system-auth registrations require re-enrollment. The Fresnica wallet passphrase can sign directly when biometrics are unavailable. See the [Mobile system-auth contract](../platforms/mobile/system-auth.md).
+
 A release is immutable. The release workflow refuses to replace an existing tag/release. A correction requires a new package version and marker.
 
 ## Release intent

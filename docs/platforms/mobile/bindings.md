@@ -46,14 +46,14 @@ The independent Mobile application owns:
 
 ## Version contract
 
-The `native-sdk-v0.5.0` preview uses these independent compatibility numbers:
+The `native-sdk-v0.5.1` preview uses these independent compatibility numbers:
 
 ```text
-Native package version:       0.5.0
+Native package version:       0.5.1
 NATIVE_BINDING_API_VERSION:   5
 SDK_API_VERSION:              5
 CLIENT_API_VERSION:           5
-RN adapter source version:    0.5.0
+RN adapter source version:    0.5.1
 ```
 
 This preview adds biometric approval for detached Soroban authorization. Pin matching SDK and adapter versions and verify their API constants and semantic contracts in the manifests.
@@ -113,7 +113,7 @@ The canonical JavaScript module remains `FresnicaCore`. It exposes the reviewed 
 - `signMessageWithSystemAuth`
 - `signMessageWithPasscode`
 - `signSorobanAuthorizationXdrWithPasscode`
-- `signSorobanAuthorizationXdrWithSystemAuth` (Native SDK and adapter `0.5.0`)
+- `signSorobanAuthorizationXdrWithSystemAuth` (Native SDK and adapter `0.5.1`)
 - `signWithSystemAuth`
 - `signWithPasscode`
 
@@ -123,7 +123,7 @@ The transaction `signWithPasscode` / `signWithSystemAuth` methods accept base64-
 
 This behavior is the Normative [`fresnica-protected-software-transaction-signing-v1`](protected-software-signing.md) contract. Mobile must treat that contract ID as part of the adapter compatibility manifest.
 
-Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. For detached entries, Native SDK and adapter `0.5.0` provide both system-auth and passcode methods under the [detached authorization contract](protected-soroban-authorization-signing.md).
+Mobile must complete semantic review and Ledger/Soroban authorization before requesting the final transaction signature. For detached entries, Native SDK and adapter `0.5.1` provide both system-auth and passcode methods under the [detached authorization contract](protected-soroban-authorization-signing.md).
 
 
 The v0.2 security boundary adds two important high-level semantics:

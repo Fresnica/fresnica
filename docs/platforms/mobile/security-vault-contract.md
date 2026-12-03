@@ -132,7 +132,7 @@ It decrypts the same canonical password-protected signer envelope. It does not c
 
 ### System authentication
 
-Face ID, Touch ID, Android biometric authentication, device passcode, or an equivalent platform authentication mechanism owned by Mobile/native platform code.
+Face ID, Touch ID or strong Android biometric authentication, managed by Mobile and the native platform. If biometrics are unavailable or locked out, the user can sign with the Fresnica wallet passphrase. The phone PIN does not authorize signing.
 
 Fresnica Mobile initializes one device-level **System Auth Protection Domain**. The domain has an auth-bound private wrapping key and a public wrapping key. New per-signer `WalletUnlockKey` values are wrapped with the public key after passcode verification, so adding another signer does not require another biometric prompt. Routine signing requires the protected private-key operation and therefore invokes system authentication.
 

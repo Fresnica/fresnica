@@ -182,15 +182,15 @@ React Native old -> new
 
 ## Compatibility manifest
 
-Every generated adapter binary set should have a machine-readable manifest. For example, the 0.5.0 preview records:
+Every generated adapter binary set should have a machine-readable manifest. For example, the 0.5.1 preview records:
 
 ```json
 {
   "framework": "react-native",
   "frameworkVersion": "0.87.0",
-  "fresnicaNativeSdkVersion": "0.5.0",
+  "fresnicaNativeSdkVersion": "0.5.1",
   "nativeBindingApiVersion": 5,
-  "adapterSourceVersion": "0.5.0",
+  "adapterSourceVersion": "0.5.1",
   "protectedSoftwareTransactionSigningContract": "fresnica-protected-software-transaction-signing-v1",
   "protectedSorobanAuthorizationSigningContract": "fresnica-protected-soroban-authorization-signing-v2"
 }
@@ -253,7 +253,7 @@ Consumer application
   = pinned Native SDK + generated adapter binaries + compatibility manifest
 ```
 
-The first generalized release was `native-sdk-v0.1.0`. The `native-sdk-v0.5.0` preview uses Native Binding API 5 over SDK API 5 / Core Client API 5, with React Native adapter source 0.5.0. It adds biometric approval for [detached Soroban authorization entry signing](protected-soroban-authorization-signing.md). Compatibility remains explicit through `NATIVE_BINDING_API_VERSION`, the adapter manifest, and published semantic contract IDs.
+The first generalized release was `native-sdk-v0.1.0`. The `native-sdk-v0.5.1` preview uses Native Binding API 5 over SDK API 5 / Core Client API 5, with React Native adapter source 0.5.1. It supports biometric approval for [detached Soroban authorization entry signing](protected-soroban-authorization-signing.md). Compatibility remains explicit through `NATIVE_BINDING_API_VERSION`, the adapter manifest, and published semantic contract IDs.
 
 The transitional `bindings/mobile` source is retired from `main`; #81-#84 semantics remain migration acceptance criteria and history remains in Git/tags.
 
@@ -262,7 +262,7 @@ The transitional `bindings/mobile` source is retired from `main`; #81-#84 semant
 The independent `fresnica-mobile` project should use this document as its integration starting point:
 
 1. choose and pin its React Native version;
-2. pin `native-sdk-v0.5.0` / Native Binding API 5 and adapter source 0.5.0;
+2. pin `native-sdk-v0.5.1` / Native Binding API 5 and adapter source 0.5.1;
 3. generate its RN adapter binaries once from the matching canonical adapter source;
 4. store the adapter binaries and manifest under Mobile ownership;
 5. run a native/framework smoke test such as `parseAccount`;
