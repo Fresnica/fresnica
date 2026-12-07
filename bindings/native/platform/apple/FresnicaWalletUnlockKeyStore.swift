@@ -29,9 +29,7 @@ public final class FresnicaWalletUnlockKeyStore {
     }
 
     public func canEnrollSystemAuth() -> Bool {
-        let context = LAContext()
-        var error: NSError?
-        return context.canEvaluatePolicy(Self.authenticationPolicy, error: &error)
+        authenticationAvailabilityError(LAContext()) == nil
     }
 
     @available(*, deprecated, message: "Use canEnrollSystemAuth()")
@@ -50,7 +48,7 @@ public final class FresnicaWalletUnlockKeyStore {
         }
 
         let context = authenticationContext(reason: reason)
-        try requireAuthenticationAvailable(context)
+        if let error = authenticationAvailabilityError(context) { throw error }
 
         let previous = try storedDomainRecord()
         let tag = Data("com.fresnica.system-auth.\(UUID().uuidString)".utf8)
@@ -181,7 +179,7 @@ public final class FresnicaWalletUnlockKeyStore {
 
         let context = authenticationContext(reason: reason)
 #if os(iOS)
-        try requireAuthenticationAvailable(context)
+        if let error = authenticationAvailabilityError(context) { throw error }
 #endif
         let privateKey = try loadPrivateKey(tag: domain.tag, context: context)
         guard SecKeyIsAlgorithmSupported(privateKey, .decrypt, algorithm) else {
@@ -232,11 +230,15 @@ public final class FresnicaWalletUnlockKeyStore {
         return context
     }
 
-    private func requireAuthenticationAvailable(_ context: LAContext) throws {
+    private func authenticationAvailabilityError(_ context: LAContext) -> StoreError? {
         var error: NSError?
-        guard context.canEvaluatePolicy(Self.authenticationPolicy, error: &error) else {
-            throw StoreError.biometryUnavailable(error?.localizedDescription)
+        guard !context.canEvaluatePolicy(Self.authenticationPolicy, error: &error) else { return nil }
+#if os(iOS)
+        if (error as? LAError)?.code == .biometryLockout {
+            return .biometryLockedOut
         }
+#endif
+        return .biometryUnavailable(error?.localizedDescription)
     }
 
     private func createPrivateKey(tag: Data) throws -> SecKey {
@@ -295,6 +297,12 @@ public final class FresnicaWalletUnlockKeyStore {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let key = item as! SecKey? else {
+#if os(iOS)
+            // Keychain may report an auth failure when the biometric prompt reaches its retry limit.
+            if status == errSecAuthFailed, authenticationAvailabilityError(LAContext()) == .biometryLockedOut {
+                throw StoreError.biometryLockedOut
+            }
+#endif
             throw StoreError.keychain(status)
         }
         return key
@@ -445,6 +453,7 @@ public final class FresnicaWalletUnlockKeyStore {
         case emptySignerId
         case invalidUnlockKeyLength
         case emptyAuthenticationReason
+        case biometryLockedOut
         case biometryUnavailable(String?)
         case accessControlCreationFailed(String?)
         case systemAuthDomainMissing

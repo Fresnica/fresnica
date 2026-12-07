@@ -111,9 +111,17 @@ System auth authorizes use of that signer for the reviewed action. React Native 
 
 ## Passcode signing fallback
 
-System auth is optional convenience, not the recovery root.
+When system auth is unavailable before signing, or the user selects the wallet passphrase, Mobile can start with the passcode path. From Native SDK and React Native adapter `0.5.2`, use the stable error code to handle a system-auth signing attempt:
 
-When system auth is unavailable, invalidated, cancelled or intentionally bypassed, Mobile may ask for the Fresnica app passcode and call the native high-level passcode signing path:
+| Result | Mobile action |
+| --- | --- |
+| `system-auth-locked-out` | Offer the Fresnica wallet passphrase for the same reviewed request. |
+| `user-cancel` | End the signing attempt. |
+| `system-auth-failed` or a signing error | Report the error and end the signing attempt. |
+
+Android reports temporary and permanent biometric lockout with the same `system-auth-locked-out` code. A single unrecognized biometric attempt leaves the system prompt open for retry. iOS reports `system-auth-locked-out` when LocalAuthentication confirms `biometryLockout`. Treat other availability and enrollment errors separately. `canUseSystemAuth()` is a boolean availability check and cannot identify a lockout.
+
+For a passcode signing attempt, request a fresh Fresnica wallet passphrase and pass the exact reviewed transaction, signer and network to the native method:
 
 ```text
 signWithPasscode(

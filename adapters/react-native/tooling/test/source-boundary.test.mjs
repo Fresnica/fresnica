@@ -71,6 +71,17 @@ test('Android adapter targets Native SDK and preserves the reviewed JS surface',
 });
 
 
+test('Android adapter distinguishes biometric lockout from cancellation and failure', async () => {
+  const source = await readFile(
+    path.join(ADAPTER_DIR, 'android/src/main/kotlin/com/fresnica/sdk/reactnative/FresnicaCoreModule.kt'),
+    'utf8',
+  );
+  assert.match(source, /BiometricPrompt\.ERROR_LOCKOUT,\s+BiometricPrompt\.ERROR_LOCKOUT_PERMANENT -> ERROR_SYSTEM_AUTH_LOCKED_OUT/);
+  assert.match(source, /ERROR_SYSTEM_AUTH_LOCKED_OUT = "system-auth-locked-out"/);
+  assert.match(source, /BiometricPrompt\.ERROR_NEGATIVE_BUTTON,\s+BiometricPrompt\.ERROR_USER_CANCELED,\s+BiometricPrompt\.ERROR_CANCELED -> ERROR_USER_CANCEL/);
+  assert.match(source, /else -> ERROR_SYSTEM_AUTH_FAILED\s*\}/);
+});
+
 test('Android adapter source borrows the consumer build instead of pinning a toolchain', async () => {
   const [build, init] = await Promise.all([
     readFile(path.join(ADAPTER_DIR, 'android/build.gradle'), 'utf8'),
@@ -123,8 +134,20 @@ test('iOS signing requires a biometric Keychain domain', async () => {
   assert.match(source, /#if os\(iOS\)\s+private static let authenticationPolicy: LAPolicy = \.deviceOwnerAuthenticationWithBiometrics\s+private static let keyAccessFlags: SecAccessControlCreateFlags = \[\.biometryCurrentSet\]\s+#else/);
   assert.match(source, /SecAccessControlCreateWithFlags\(\s*nil,\s*kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,\s*Self\.keyAccessFlags,/);
   assert.match(source, /#if os\(iOS\)\s+context\.localizedFallbackTitle = ""\s+#endif/);
-  assert.match(source, /#if os\(iOS\)\s+try requireAuthenticationAvailable\(context\)\s+#endif\s+let privateKey = try loadPrivateKey/);
+  assert.match(source, /#if os\(iOS\)\s+if let error = authenticationAvailabilityError\(context\) \{ throw error \}\s+#endif\s+let privateKey = try loadPrivateKey/);
   assert.match(source, /guard record\.biometricsOnly == true else \{ return nil \}/);
+});
+
+test('iOS adapter preserves explicit biometric lockout and separate Keychain errors', async () => {
+  const [store, adapter] = await Promise.all([
+    readFile(path.join(REPO_DIR, 'bindings/native/platform/apple/FresnicaWalletUnlockKeyStore.swift'), 'utf8'),
+    readFile(path.join(ADAPTER_DIR, 'apple/FresnicaCoreModule.swift'), 'utf8'),
+  ]);
+  assert.match(store, /\(error as\? LAError\)\?\.code == \.biometryLockout\s*\{\s*return \.biometryLockedOut/);
+  assert.match(store, /status == errSecAuthFailed, authenticationAvailabilityError\(LAContext\(\)\) == \.biometryLockedOut\s*\{\s*throw StoreError\.biometryLockedOut/);
+  assert.match(adapter, /case \.biometryLockedOut:\s*return \("system-auth-locked-out",/);
+  assert.match(adapter, /case errSecUserCanceled:\s*return \("user-cancel",/);
+  assert.match(adapter, /case errSecAuthFailed:\s*return \("system-auth-failed",/);
 });
 
 test('Apple binary build compiles framework glue without absorbing Native SDK source', async () => {

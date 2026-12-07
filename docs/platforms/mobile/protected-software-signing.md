@@ -53,6 +53,8 @@ If an invocation needs detached G-address authorization, Mobile completes that a
 
 ## Error behavior
 
+For biometric signing, follow the [Mobile system-auth error contract](system-auth.md#passcode-signing-fallback). A lockout permits a fresh wallet passphrase on the same reviewed transaction. Cancellation ends the signing attempt.
+
 Mobile must preserve these failures rather than retrying with another signer or network:
 
 - invalid passcode;

@@ -20,6 +20,8 @@ The v0.4.0 release contract uses Native Binding API 4 / SDK API 5 / Core Client 
 
 The v0.5.1 preview requires biometrics for iOS system-auth signing. Existing iOS system-auth registrations require re-enrollment. The Fresnica wallet passphrase can sign directly when biometrics are unavailable. See the [Mobile system-auth contract](../platforms/mobile/system-auth.md).
 
+The v0.5.2 preview and matching React Native adapter distinguish biometric lockout from cancellation and other signing errors on Android and iOS. Mobile can use `system-auth-locked-out` to offer the Fresnica wallet passphrase for the same reviewed request.
+
 A release is immutable. The release workflow refuses to replace an existing tag/release. A correction requires a new package version and marker.
 
 ## Release intent

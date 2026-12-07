@@ -15,7 +15,7 @@
     "requiresSdkApiVersion": 5
   },
   "native": {
-    "packageVersion": "0.5.1",
+    "packageVersion": "0.5.2",
     "bindingApiVersion": 5,
     "requiresSdkApiVersion": 5
   },
@@ -26,7 +26,7 @@
   },
   "adapters": {
     "reactNative": {
-      "sourceVersion": "0.5.1",
+      "sourceVersion": "0.5.2",
       "requiresNativeBindingApiVersion": 5
     }
   },

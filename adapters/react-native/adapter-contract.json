@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "framework": "react-native",
-  "adapterSourceVersion": "0.5.1",
-  "fresnicaNativeSdkVersion": "0.5.1",
+  "adapterSourceVersion": "0.5.2",
+  "fresnicaNativeSdkVersion": "0.5.2",
   "nativeBindingApiVersion": 5,
   "jsModuleName": "FresnicaCore",
   "androidHostDependencies": [
