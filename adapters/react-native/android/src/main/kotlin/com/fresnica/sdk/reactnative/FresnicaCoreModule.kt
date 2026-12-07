@@ -790,6 +790,8 @@ class FresnicaCoreModule(
     }
 
     private fun biometricErrorCode(errorCode: Int): String = when (errorCode) {
+        BiometricPrompt.ERROR_LOCKOUT,
+        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> ERROR_SYSTEM_AUTH_LOCKED_OUT
         BiometricPrompt.ERROR_NEGATIVE_BUTTON,
         BiometricPrompt.ERROR_USER_CANCELED,
         BiometricPrompt.ERROR_CANCELED -> ERROR_USER_CANCEL
@@ -814,6 +816,7 @@ class FresnicaCoreModule(
         private const val ERROR_CORE = "core-error"
         private const val ERROR_AUTH_IN_PROGRESS = "auth-in-progress"
         private const val ERROR_USER_CANCEL = "user-cancel"
+        private const val ERROR_SYSTEM_AUTH_LOCKED_OUT = "system-auth-locked-out"
         private const val ERROR_SYSTEM_AUTH_UNAVAILABLE = "system-auth-unavailable"
         private const val ERROR_SYSTEM_AUTH_NOT_ENROLLED = "system-auth-not-enrolled"
         private const val ERROR_SYSTEM_AUTH_INVALIDATED = "system-auth-invalidated"

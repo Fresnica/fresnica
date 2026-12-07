@@ -687,6 +687,8 @@ public final class FresnicaCoreModule: NSObject {
                 return ("system-auth-not-enrolled", "No Fresnica system-auth domain exists")
             case .staleSignerRecord:
                 return ("system-auth-not-enrolled", "Signer system-auth registration belongs to a stale domain")
+            case .biometryLockedOut:
+                return ("system-auth-locked-out", "Biometric authentication is locked out")
             case let .biometryUnavailable(detail):
                 return ("system-auth-unavailable", detail ?? "Biometric authentication is unavailable")
             case let .accessControlCreationFailed(detail):
