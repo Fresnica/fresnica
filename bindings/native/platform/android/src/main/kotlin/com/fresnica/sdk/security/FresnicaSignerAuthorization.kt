@@ -22,6 +22,14 @@ class FresnicaSignerAuthorization(
         if (session.tryConsume()) keyStore.cancelDomainEnrollment(session.storeSession)
     }
 
+    fun beginFirstReviewedDomainEnrollment(): DomainEnrollmentSession =
+        DomainEnrollmentSession(keyStore.beginFirstReviewedDomain())
+
+    fun finishFirstReviewedDomainEnrollment(session: DomainEnrollmentSession) {
+        session.consume()
+        keyStore.finishFirstReviewedDomain(session.storeSession)
+    }
+
     fun hasSystemAuthDomain(): Boolean = keyStore.hasDomain()
 
     /** Verify passphrase + protected envelope + expected signer identity without exposing key bytes. */
@@ -55,6 +63,23 @@ class FresnicaSignerAuthorization(
         } finally {
             unlockKey.fill(0)
         }
+    }
+
+    data class SignerEnrollment(val envelopeJson: String, val expectedSignerPublicKey: String)
+
+    /** Verify all requested passcodes and publish the wrapped signer records as one batch. */
+    fun registerSignersSystemAuth(signers: List<SignerEnrollment>, appPasscode: String) {
+        keyStore.enrollSigners(signers.map { signer ->
+            WalletUnlockKeyStore.SignerEnrollment(signer.expectedSignerPublicKey, signer.envelopeJson) {
+                core.deriveUnlockKey(signer.envelopeJson, appPasscode, signer.expectedSignerPublicKey)
+            }
+        })
+    }
+
+    fun reviewedSigningEnrollmentReceipt(signers: List<SignerEnrollment>): String? {
+        val exactSigners = signers.associate { it.expectedSignerPublicKey to it.envelopeJson }
+        require(exactSigners.size == signers.size) { "Duplicate signer enrollment" }
+        return keyStore.reviewedEnrollmentReceipt(exactSigners)
     }
 
     fun isSignerSystemAuthEnrolled(envelopeJson: String, expectedSignerPublicKey: String): Boolean =
