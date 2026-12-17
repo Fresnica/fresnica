@@ -22,6 +22,8 @@ The v0.5.1 preview requires biometrics for iOS system-auth signing. Existing iOS
 
 The v0.5.2 preview and matching React Native adapter distinguish biometric lockout from cancellation and other signing errors on Android and iOS. Mobile can use `system-auth-locked-out` to offer the Fresnica wallet passphrase for the same reviewed request.
 
+The v0.6.0 preview and matching React Native adapter add Android enrollment receipts and request-scoped cancellation for reviewed transaction fingerprint signing. Standard-wallet device verification is tracked separately from this SDK preview.
+
 A release is immutable. The release workflow refuses to replace an existing tag/release. A correction requires a new package version and marker.
 
 ## Release intent
