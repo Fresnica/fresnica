@@ -349,18 +349,26 @@ class FresnicaCoreModule(
         }.onSuccess { promise.resolve(true) }.onFailure { reject(promise, it) }
     }
 
+    private fun readReviewedSigners(signers: ReadableArray): List<FresnicaSignerAuthorization.SignerEnrollment> =
+        (0 until signers.size()).map { index ->
+            val entry = requireNotNull(signers.getMap(index))
+            FresnicaSignerAuthorization.SignerEnrollment(
+                requireNotNull(entry.getString("envelopeJson")),
+                requireNotNull(entry.getString("expectedSignerPublicKey")),
+            )
+        }
+
     @ReactMethod
     fun registerSignersSystemAuth(signers: ReadableArray, appPasscode: String, promise: Promise) {
         runCatching {
-            val entries = (0 until signers.size()).map { index ->
-                val entry = requireNotNull(signers.getMap(index))
-                FresnicaSignerAuthorization.SignerEnrollment(
-                    requireNotNull(entry.getString("envelopeJson")),
-                    requireNotNull(entry.getString("expectedSignerPublicKey")),
-                )
-            }
-            authorization.registerSignersSystemAuth(entries, appPasscode)
+            authorization.registerSignersSystemAuth(readReviewedSigners(signers), appPasscode)
         }.onSuccess { promise.resolve(true) }.onFailure { reject(promise, it) }
+    }
+
+    @ReactMethod
+    fun getReviewedSigningEnrollmentReceipt(signers: ReadableArray, promise: Promise) {
+        runCatching { authorization.reviewedSigningEnrollmentReceipt(readReviewedSigners(signers)) }
+            .onSuccess { promise.resolve(it) }.onFailure { reject(promise, it) }
     }
 
     @ReactMethod

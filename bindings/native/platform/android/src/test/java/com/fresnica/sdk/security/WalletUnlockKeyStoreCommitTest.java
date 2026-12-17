@@ -74,7 +74,15 @@ public final class WalletUnlockKeyStoreCommitTest {
                     !failure.values.containsKey("signer.b") &&
                     "untouched".equals(failure.values.get("other")), "rollback original rows");
         }
-        System.out.println("WalletUnlockKeyStore: atomic commit and rollback checks passed");
+        String previousReceipt = WalletUnlockKeyStore.computeReviewedEnrollmentReceipt("domain-a", success.values);
+        require(previousReceipt.matches("[a-f0-9]{64}"), "opaque receipt");
+        require(previousReceipt.equals(WalletUnlockKeyStore.computeReviewedEnrollmentReceipt(
+                "domain-a", new java.util.TreeMap<>(success.values))), "stable across reloading rows");
+        require(!previousReceipt.equals(WalletUnlockKeyStore.computeReviewedEnrollmentReceipt(
+                "domain-b", success.values)), "domain rotation retires consent");
+        require(!previousReceipt.equals(WalletUnlockKeyStore.computeReviewedEnrollmentReceipt(
+                "domain-a", failure.values)), "different inventory cannot inherit consent");
+        System.out.println("WalletUnlockKeyStore: atomic commit, rollback and receipt checks passed");
     }
 
     private static void require(boolean condition, String label) {

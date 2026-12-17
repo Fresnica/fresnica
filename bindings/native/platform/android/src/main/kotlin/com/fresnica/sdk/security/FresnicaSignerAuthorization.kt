@@ -68,6 +68,12 @@ class FresnicaSignerAuthorization(
         })
     }
 
+    fun reviewedSigningEnrollmentReceipt(signers: List<SignerEnrollment>): String? {
+        val exactSigners = signers.associate { it.expectedSignerPublicKey to it.envelopeJson }
+        require(exactSigners.size == signers.size) { "Duplicate signer enrollment" }
+        return keyStore.reviewedEnrollmentReceipt(exactSigners)
+    }
+
     fun isSignerSystemAuthEnrolled(envelopeJson: String, expectedSignerPublicKey: String): Boolean =
         keyStore.isEnrolled(expectedSignerPublicKey, envelopeJson)
 

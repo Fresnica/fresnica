@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -282,6 +283,51 @@ public final class WalletUnlockKeyStore {
                 if (!accepted) Arrays.fill(clear, (byte) 0);
             }
         }
+    }
+
+    /** A durable identity for the exact, currently enrolled set; never exposes Keystore records. */
+    public String reviewedEnrollmentReceipt(Map<String, String> signers)
+            throws GeneralSecurityException, IOException {
+        synchronized (preferences) {
+            if (signers.isEmpty()) throw new GeneralSecurityException("Signer enrollment is empty");
+            String alias = requireActiveAlias();
+            Map<String, String> matchingRecords = new TreeMap<>();
+            for (Map.Entry<String, String> signer : signers.entrySet()) {
+                String signerKey = recordKey(signer.getKey());
+                String encoded = preferences.getString(signerKey, null);
+                StoredRecord enrolled = decodeRecord(encoded);
+                if (enrolled == null || !alias.equals(enrolled.alias) ||
+                        !envelopeDigest(signer.getValue()).equals(enrolled.envelopeDigest)) {
+                    return null;
+                }
+                matchingRecords.put(signerKey, encoded);
+            }
+            return computeReviewedEnrollmentReceipt(alias, matchingRecords);
+        }
+    }
+
+    static String computeReviewedEnrollmentReceipt(String alias, Map<String, String> matchingRecords)
+            throws GeneralSecurityException {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        addReceiptField(digest, "fresnica-android-reviewed-enrollment-v1");
+        addReceiptField(digest, alias);
+        for (Map.Entry<String, String> record : new TreeMap<>(matchingRecords).entrySet()) {
+            addReceiptField(digest, record.getKey());
+            addReceiptField(digest, record.getValue());
+        }
+        char[] hex = "0123456789abcdef".toCharArray();
+        StringBuilder receipt = new StringBuilder(64);
+        for (byte value : digest.digest()) {
+            receipt.append(hex[(value & 0xff) >>> 4]).append(hex[value & 0xf]);
+        }
+        return receipt.toString();
+    }
+
+    private static void addReceiptField(MessageDigest digest, String field) {
+        byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+        int length = bytes.length;
+        digest.update(new byte[]{(byte) (length >>> 24), (byte) (length >>> 16), (byte) (length >>> 8), (byte) length});
+        digest.update(bytes);
     }
 
     public boolean isEnrolled(String signerId, String envelopeJson) {
