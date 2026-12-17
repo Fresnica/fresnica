@@ -275,7 +275,14 @@ class FresnicaCoreModule(
     }
 
     @ReactMethod
-    fun initializeSystemAuth(reason: String, promise: Promise) {
+    fun initializeSystemAuth(reason: String, promise: Promise) =
+        initializeDomain(reason, promise, firstReviewedOnly = false)
+
+    @ReactMethod
+    fun initializeReviewedSigningDomainIfAbsent(reason: String, promise: Promise) =
+        initializeDomain(reason, promise, firstReviewedOnly = true)
+
+    private fun initializeDomain(reason: String, promise: Promise, firstReviewedOnly: Boolean) {
         val activity = currentFragmentActivity()
         if (activity == null) {
             promise.reject(ERROR_SYSTEM_AUTH_UNAVAILABLE, "A FragmentActivity is required for system authentication")
@@ -288,7 +295,8 @@ class FresnicaCoreModule(
         }
 
         val session = try {
-            authorization.beginSystemAuthDomainEnrollment()
+            if (firstReviewedOnly) authorization.beginFirstReviewedDomainEnrollment()
+            else authorization.beginSystemAuthDomainEnrollment()
         } catch (error: Throwable) {
             authenticationInProgress.set(false)
             reject(promise, error)
@@ -310,7 +318,16 @@ class FresnicaCoreModule(
                                 )
                                 return
                             }
-                            authorization.finishSystemAuthDomainEnrollment(session)
+                            if (firstReviewedOnly) {
+                                if (disposed.get() || currentFragmentActivity() !== activity ||
+                                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                ) {
+                                    authorization.cancelSystemAuthDomainEnrollment(session)
+                                    promise.reject(ERROR_USER_CANCEL, "Reviewed signing enrollment retired")
+                                    return
+                                }
+                                authorization.finishFirstReviewedDomainEnrollment(session)
+                            } else authorization.finishSystemAuthDomainEnrollment(session)
                             promise.resolve(true)
                         } catch (error: Throwable) {
                             reject(promise, error)

@@ -22,6 +22,14 @@ class FresnicaSignerAuthorization(
         if (session.tryConsume()) keyStore.cancelDomainEnrollment(session.storeSession)
     }
 
+    fun beginFirstReviewedDomainEnrollment(): DomainEnrollmentSession =
+        DomainEnrollmentSession(keyStore.beginFirstReviewedDomain())
+
+    fun finishFirstReviewedDomainEnrollment(session: DomainEnrollmentSession) {
+        session.consume()
+        keyStore.finishFirstReviewedDomain(session.storeSession)
+    }
+
     fun hasSystemAuthDomain(): Boolean = keyStore.hasDomain()
 
     /** Verify passphrase + protected envelope + expected signer identity without exposing key bytes. */

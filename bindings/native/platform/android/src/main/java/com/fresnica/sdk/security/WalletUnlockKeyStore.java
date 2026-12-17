@@ -84,6 +84,32 @@ public final class WalletUnlockKeyStore {
         }
     }
 
+    static boolean mayInitializeReviewedDomain(Map<String, ?> values) {
+        return !values.containsKey(ACTIVE_ALIAS) &&
+                values.keySet().stream().noneMatch(key -> key.startsWith(SIGNER_PREFIX));
+    }
+
+    /** An unavailable or inconsistent domain is not necessarily absent. Do not replace it. */
+    public DomainEnrollmentSession beginFirstReviewedDomain() throws GeneralSecurityException, IOException {
+        synchronized (preferences) {
+            if (!mayInitializeReviewedDomain(preferences.getAll())) {
+                throw new GeneralSecurityException("Existing system-auth domain cannot be replaced");
+            }
+            return beginDomainEnrollment();
+        }
+    }
+
+    public void finishFirstReviewedDomain(DomainEnrollmentSession session)
+            throws GeneralSecurityException, IOException {
+        synchronized (preferences) {
+            if (!mayInitializeReviewedDomain(preferences.getAll())) {
+                cancelDomainEnrollment(session);
+                throw new GeneralSecurityException("System-auth state changed during enrollment");
+            }
+            finishDomainEnrollment(session);
+        }
+    }
+
     /** Commits the pending domain only after BiometricPrompt authorized the private-key Cipher. */
     public void finishDomainEnrollment(DomainEnrollmentSession session)
             throws GeneralSecurityException, IOException {

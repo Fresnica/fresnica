@@ -57,6 +57,14 @@ public final class WalletUnlockKeyStoreCommitTest {
         staged.put("signer.a", "updated-a");
         staged.put("signer.b", "new-b");
 
+        require(WalletUnlockKeyStore.mayInitializeReviewedDomain(new HashMap<>()), "fresh install can enroll");
+        Map<String, String> occupied = new HashMap<>();
+        occupied.put("active_alias", "unavailable-alias");
+        require(!WalletUnlockKeyStore.mayInitializeReviewedDomain(occupied), "unavailable existing alias is not absent");
+        occupied.clear();
+        occupied.put("signer.a", "orphaned-wrapped-key");
+        require(!WalletUnlockKeyStore.mayInitializeReviewedDomain(occupied), "do not discard orphaned signer rows");
+
         Store success = new Store(false);
         WalletUnlockKeyStore.commitSignerRecords(success.preferences(), previous, staged);
         require(success.commits == 1 && success.values.size() == 3 &&
