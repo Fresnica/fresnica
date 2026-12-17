@@ -57,6 +57,17 @@ class FresnicaSignerAuthorization(
         }
     }
 
+    data class SignerEnrollment(val envelopeJson: String, val expectedSignerPublicKey: String)
+
+    /** Verify all requested passcodes and publish the wrapped signer records as one batch. */
+    fun registerSignersSystemAuth(signers: List<SignerEnrollment>, appPasscode: String) {
+        keyStore.enrollSigners(signers.map { signer ->
+            WalletUnlockKeyStore.SignerEnrollment(signer.expectedSignerPublicKey, signer.envelopeJson) {
+                core.deriveUnlockKey(signer.envelopeJson, appPasscode, signer.expectedSignerPublicKey)
+            }
+        })
+    }
+
     fun isSignerSystemAuthEnrolled(envelopeJson: String, expectedSignerPublicKey: String): Boolean =
         keyStore.isEnrolled(expectedSignerPublicKey, envelopeJson)
 
