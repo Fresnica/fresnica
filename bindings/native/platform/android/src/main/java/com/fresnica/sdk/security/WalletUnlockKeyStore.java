@@ -123,16 +123,8 @@ public final class WalletUnlockKeyStore {
                 }
 
                 String previousAlias = activeAlias();
-                SharedPreferences.Editor editor = preferences.edit().putString(ACTIVE_ALIAS, session.alias);
-                for (String key : preferences.getAll().keySet()) {
-                    if (key.startsWith(SIGNER_PREFIX)) {
-                        editor.remove(key);
-                    }
-                }
                 enrollmentRevision++;
-                if (!editor.commit()) {
-                    throw new IOException("Unable to persist Fresnica system-auth domain");
-                }
+                commitDomainRecords(preferences, session.alias);
                 committed = true;
                 if (previousAlias != null && !previousAlias.equals(session.alias)) {
                     deleteAliasQuietly(previousAlias);
@@ -234,15 +226,33 @@ public final class WalletUnlockKeyStore {
             }
             if (staged.isEmpty()) return;
             enrollmentRevision++;
-            commitSignerRecords(preferences, previous, staged);
+            commitRecords(preferences, previous, staged);
         }
     }
 
+    // A failed first install must leave no alias pointing at the discarded key.
+    static void commitDomainRecords(SharedPreferences preferences, String alias) throws IOException {
+        Map<String, String> previous = new LinkedHashMap<>();
+        Map<String, String> staged = new LinkedHashMap<>();
+        previous.put(ACTIVE_ALIAS, preferences.getString(ACTIVE_ALIAS, null));
+        staged.put(ACTIVE_ALIAS, alias);
+        for (String key : preferences.getAll().keySet()) {
+            if (key.startsWith(SIGNER_PREFIX)) {
+                previous.put(key, preferences.getString(key, null));
+                staged.put(key, null);
+            }
+        }
+        commitRecords(preferences, previous, staged);
+    }
+
     /** Called with the preference monitor held and only after the snapshot has been validated. */
-    static void commitSignerRecords(SharedPreferences preferences, Map<String, String> previous,
+    static void commitRecords(SharedPreferences preferences, Map<String, String> previous,
             Map<String, String> staged) throws IOException {
         SharedPreferences.Editor editor = preferences.edit();
-        staged.forEach(editor::putString);
+        staged.forEach((key, value) -> {
+            if (value == null) editor.remove(key);
+            else editor.putString(key, value);
+        });
         if (editor.commit()) return;
 
         // A failed disk write may still update the in-process preference map.
@@ -253,7 +263,7 @@ public final class WalletUnlockKeyStore {
             else restore.putString(key, old);
         }
         if (!restore.commit()) throw new IOException("Unable to restore enrollment on disk");
-        throw new IOException("Unable to persist wrapped Fresnica WalletUnlockKeys");
+        throw new IOException("Unable to persist Fresnica enrollment records");
     }
 
     /** Existing single-signer API retains its replacement semantics. */

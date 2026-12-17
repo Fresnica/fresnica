@@ -23,6 +23,8 @@ public final class WalletUnlockKeyStoreCommitTest {
         SharedPreferences preferences() {
             return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {SharedPreferences.class}, (receiver, method, args) -> {
+                    if (method.getName().equals("getAll")) return new HashMap<>(values);
+                    if (method.getName().equals("getString")) return values.getOrDefault(args[0], (String) args[1]);
                     if (!method.getName().equals("edit")) throw new AssertionError(method.getName());
                     Map<String, String> pending = new HashMap<>();
                     return Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -65,8 +67,26 @@ public final class WalletUnlockKeyStoreCommitTest {
         occupied.put("signer.a", "orphaned-wrapped-key");
         require(!WalletUnlockKeyStore.mayInitializeReviewedDomain(occupied), "do not discard orphaned signer rows");
 
+        for (boolean fresh : new boolean[]{true, false}) {
+            Store domain = new Store(true);
+            if (fresh) domain.values.remove("signer.a");
+            else domain.values.put("active_alias", "old");
+            Map<String, String> before = new HashMap<>(domain.values);
+            try {
+                WalletUnlockKeyStore.commitDomainRecords(domain.preferences(), "discarded");
+                throw new AssertionError("failed domain commit accepted");
+            } catch (IOException expected) {
+                require(domain.commits == 2 && before.equals(domain.values), "restore exact domain snapshot");
+                require(WalletUnlockKeyStore.mayInitializeReviewedDomain(domain.values) == fresh,
+                        "only a failed first install allows fresh retry");
+            }
+            WalletUnlockKeyStore.commitDomainRecords(domain.preferences(), "retry");
+            require("retry".equals(domain.values.get("active_alias")) && !domain.values.containsKey("signer.a")
+                    && "untouched".equals(domain.values.get("other")), "domain retry");
+        }
+
         Store success = new Store(false);
-        WalletUnlockKeyStore.commitSignerRecords(success.preferences(), previous, staged);
+        WalletUnlockKeyStore.commitRecords(success.preferences(), previous, staged);
         require(success.commits == 1 && success.values.size() == 3 &&
                 "updated-a".equals(success.values.get("signer.a")) &&
                 "new-b".equals(success.values.get("signer.b")) &&
@@ -74,7 +94,7 @@ public final class WalletUnlockKeyStoreCommitTest {
 
         Store failure = new Store(true);
         try {
-            WalletUnlockKeyStore.commitSignerRecords(failure.preferences(), previous, staged);
+            WalletUnlockKeyStore.commitRecords(failure.preferences(), previous, staged);
             throw new AssertionError("write failure must be reported");
         } catch (IOException expected) {
             require(failure.commits == 2 && failure.values.size() == 2 &&
