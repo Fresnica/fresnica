@@ -1,5 +1,7 @@
 package com.fresnica.sdk.reactnative
 
+import android.os.Handler
+import android.os.Looper
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
@@ -8,11 +10,15 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import com.fresnica.sdk.NativeAccountKind
 import com.fresnica.sdk.FresnicaSdkApi
@@ -39,6 +45,17 @@ class FresnicaCoreModule(
     private val core = FresnicaSdkApi()
     private val authorization = FresnicaSignerAuthorization(WalletUnlockKeyStore(reactContext), core)
     private val authenticationInProgress = AtomicBoolean(false)
+
+    private val main = Handler(Looper.getMainLooper())
+    private val disposed = AtomicBoolean(false)
+    // Owned by the main looper. The cancellation ticket never carries key material.
+    private var reviewedSigning: ReviewedSigning? = null
+
+    override fun invalidate() {
+        disposed.set(true)
+        main.post { reviewedSigning?.cancel() }
+        super.invalidate()
+    }
 
     override fun getName(): String = NAME
 
@@ -258,7 +275,14 @@ class FresnicaCoreModule(
     }
 
     @ReactMethod
-    fun initializeSystemAuth(reason: String, promise: Promise) {
+    fun initializeSystemAuth(reason: String, promise: Promise) =
+        initializeDomain(reason, promise, firstReviewedOnly = false)
+
+    @ReactMethod
+    fun initializeReviewedSigningDomainIfAbsent(reason: String, promise: Promise) =
+        initializeDomain(reason, promise, firstReviewedOnly = true)
+
+    private fun initializeDomain(reason: String, promise: Promise, firstReviewedOnly: Boolean) {
         val activity = currentFragmentActivity()
         if (activity == null) {
             promise.reject(ERROR_SYSTEM_AUTH_UNAVAILABLE, "A FragmentActivity is required for system authentication")
@@ -271,7 +295,8 @@ class FresnicaCoreModule(
         }
 
         val session = try {
-            authorization.beginSystemAuthDomainEnrollment()
+            if (firstReviewedOnly) authorization.beginFirstReviewedDomainEnrollment()
+            else authorization.beginSystemAuthDomainEnrollment()
         } catch (error: Throwable) {
             authenticationInProgress.set(false)
             reject(promise, error)
@@ -293,7 +318,16 @@ class FresnicaCoreModule(
                                 )
                                 return
                             }
-                            authorization.finishSystemAuthDomainEnrollment(session)
+                            if (firstReviewedOnly) {
+                                if (disposed.get() || currentFragmentActivity() !== activity ||
+                                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                ) {
+                                    authorization.cancelSystemAuthDomainEnrollment(session)
+                                    promise.reject(ERROR_USER_CANCEL, "Reviewed signing enrollment retired")
+                                    return
+                                }
+                                authorization.finishFirstReviewedDomainEnrollment(session)
+                            } else authorization.finishSystemAuthDomainEnrollment(session)
                             promise.resolve(true)
                         } catch (error: Throwable) {
                             reject(promise, error)
@@ -330,6 +364,28 @@ class FresnicaCoreModule(
                 expectedSignerPublicKey,
             )
         }.onSuccess { promise.resolve(true) }.onFailure { reject(promise, it) }
+    }
+
+    private fun readReviewedSigners(signers: ReadableArray): List<FresnicaSignerAuthorization.SignerEnrollment> =
+        (0 until signers.size()).map { index ->
+            val entry = requireNotNull(signers.getMap(index))
+            FresnicaSignerAuthorization.SignerEnrollment(
+                requireNotNull(entry.getString("envelopeJson")),
+                requireNotNull(entry.getString("expectedSignerPublicKey")),
+            )
+        }
+
+    @ReactMethod
+    fun registerSignersSystemAuth(signers: ReadableArray, appPasscode: String, promise: Promise) {
+        runCatching {
+            authorization.registerSignersSystemAuth(readReviewedSigners(signers), appPasscode)
+        }.onSuccess { promise.resolve(true) }.onFailure { reject(promise, it) }
+    }
+
+    @ReactMethod
+    fun getReviewedSigningEnrollmentReceipt(signers: ReadableArray, promise: Promise) {
+        runCatching { authorization.reviewedSigningEnrollmentReceipt(readReviewedSigners(signers)) }
+            .onSuccess { promise.resolve(it) }.onFailure { reject(promise, it) }
     }
 
     @ReactMethod
@@ -549,6 +605,152 @@ class FresnicaCoreModule(
             transactionXdr,
             networkPassphrase,
         )
+    }
+
+    @ReactMethod
+    fun signReviewedTransactionWithSystemAuth(
+        requestId: String,
+        envelopeJson: String,
+        expectedSignerPublicKey: String,
+        transactionXdrBase64: String,
+        networkPassphrase: String,
+        reason: String,
+        promise: Promise,
+    ) {
+        if (!requireNonBlank(requestId, "requestId", promise)) return
+        main.post {
+            val activity = currentFragmentActivity()
+            if (disposed.get() || activity == null ||
+                !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                promise.reject(ERROR_USER_CANCEL, "Reviewed signing is no longer in the foreground")
+                return@post
+            }
+            if (!requireNonBlank(networkPassphrase, "networkPassphrase", promise) ||
+                !requireNonBlank(reason, "reason", promise)
+            ) return@post
+            val xdr = decodeBase64(transactionXdrBase64, "transactionXdrBase64", promise) ?: return@post
+            if (!authenticationInProgress.compareAndSet(false, true)) {
+                xdr.fill(0)
+                promise.reject(ERROR_AUTH_IN_PROGRESS, "Another Fresnica biometric operation is already active")
+                return@post
+            }
+            val session = try {
+                authorization.beginSystemAuthSign(envelopeJson, expectedSignerPublicKey, xdr, networkPassphrase)
+            } catch (error: Throwable) {
+                authenticationInProgress.set(false)
+                reject(promise, error)
+                return@post
+            } finally {
+                xdr.fill(0)
+            }
+
+            val operation = ReviewedSigning(requestId, activity, session, promise)
+            reviewedSigning = operation
+            operation.start(reason)
+        }
+    }
+
+    @ReactMethod
+    fun cancelReviewedTransactionSystemAuth(requestId: String, promise: Promise) {
+        main.post {
+            val current = reviewedSigning
+            if (current?.id != requestId) {
+                promise.resolve(false)
+                return@post
+            }
+            current.cancel()
+            promise.resolve(true)
+        }
+    }
+
+    private inner class ReviewedSigning(
+        val id: String,
+        private val activity: FragmentActivity,
+        private val session: FresnicaSignerAuthorization.SigningSession,
+        private val promise: Promise,
+    ) : DefaultLifecycleObserver {
+        private var prompt: BiometricPrompt? = null
+        private var retired = false
+
+        fun start(reason: String) {
+            try {
+                activity.lifecycle.addObserver(this)
+                if (!isCurrent()) {
+                    cancel()
+                    return
+                }
+                val created = BiometricPrompt(
+                    activity,
+                    ContextCompat.getMainExecutor(activity),
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            if (!isCurrent()) {
+                                cancel()
+                                return
+                            }
+                            if (result.cryptoObject?.cipher !== session.cipher) {
+                                fail(ERROR_SYSTEM_AUTH_FAILED, "BiometricPrompt did not authorize the reviewed signing Cipher")
+                                return
+                            }
+                            retire()
+                            try {
+                                val signed = authorization.finishSystemAuthSign(session)
+                                try {
+                                    if (disposed.get()) promise.reject(ERROR_USER_CANCEL, "Reviewed signing retired")
+                                    else promise.resolve(Base64.encodeToString(signed, Base64.NO_WRAP))
+                                } finally {
+                                    signed.fill(0)
+                                }
+                            } catch (error: Throwable) {
+                                reject(promise, error)
+                            } finally {
+                                authenticationInProgress.set(false)
+                            }
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            fail(biometricErrorCode(errorCode), errString.toString())
+                        }
+                    },
+                )
+                prompt = created
+                created.authenticate(promptInfo(reason), BiometricPrompt.CryptoObject(session.cipher))
+            } catch (error: Throwable) {
+                if (retire()) {
+                    runCatching { authorization.cancelSystemAuthSign(session) }
+                    runCatching { prompt?.cancelAuthentication() }
+                    authenticationInProgress.set(false)
+                    reject(promise, error)
+                }
+            }
+        }
+
+        override fun onPause(owner: LifecycleOwner) = cancel()
+        override fun onDestroy(owner: LifecycleOwner) = cancel()
+
+        fun cancel() = fail(ERROR_USER_CANCEL, "Reviewed signing retired")
+
+        private fun isCurrent(): Boolean = !retired && reviewedSigning === this &&
+            !disposed.get() && currentFragmentActivity() === activity &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+        private fun retire(): Boolean {
+            if (retired) return false
+            retired = true
+            if (reviewedSigning === this) reviewedSigning = null
+            activity.lifecycle.removeObserver(this)
+            return true
+        }
+
+        private fun fail(code: String, message: String) {
+            if (!retire()) return
+            // Consume and clear the SDK session before dismissing the system prompt.
+            runCatching { authorization.cancelSystemAuthSign(session) }
+            runCatching { prompt?.cancelAuthentication() }
+            authenticationInProgress.set(false)
+            promise.reject(code, message)
+        }
     }
 
     private fun signXdrWithSystemAuth(
